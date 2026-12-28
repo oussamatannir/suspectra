@@ -7,10 +7,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from suspectra import __version__
+from suspectra.approvals import ApprovalError, Approvals
 from suspectra.cache import Cache
 from suspectra.engines import ENGINES
 from suspectra.engines.base import Engine, Job
-from suspectra.findings import EngineResult, Report, Status
+from suspectra.findings import EngineResult, Finding, Kind, Report, Severity, Source, Status
 from suspectra.install import Toolbox
 from suspectra.merge import merge
 from suspectra.process import EngineFailure
@@ -46,6 +47,34 @@ def _check(engine: Engine, snapshot: Snapshot, tools: Toolbox, cache: Cache) -> 
         return result(Status.NOT_CHECKED, f"gave an unexpected answer ({type(error).__name__})")
 
 
+def _approval(target: Path, snapshot: Snapshot) -> EngineResult | None:
+    """Compare a skill with the version the user approved earlier, if they did."""
+
+    def result(status: Status, *reasons: str) -> EngineResult:
+        return EngineResult(engine="Approval lock", version=__version__, status=status, reasons=list(reasons))
+
+    try:
+        change = Approvals().compare(target, snapshot)
+    except ApprovalError as error:
+        return result(Status.NOT_CHECKED, str(error))
+    if change is None:
+        return None
+    if not change:
+        return result(Status.CHECKED, "exactly the version you approved")
+    done = result(Status.CHECKED, "not the version you approved")
+    done.findings = [
+        Finding(
+            kind=Kind.CHANGED,
+            title="This skill changed after you approved it",
+            message=str(change),
+            advice="Look at what changed. If you trust it, approve it again.",
+            severity=Severity.HIGH,
+            sources=[Source(engine=done.engine, rule="changed", severity=Severity.HIGH)],
+        )
+    ]
+    return done
+
+
 def scan(
     target: Path,
     mode: str,
@@ -57,6 +86,8 @@ def scan(
     with take(target, mode) as snapshot, ThreadPoolExecutor(AT_ONCE) as pool:
         chosen = ENGINES[mode] if engines is None else engines
         results = list(pool.map(lambda engine: _check(engine, snapshot, tools, cache), chosen))
+        if mode == "skill" and (approval := _approval(target, snapshot)):
+            results.append(approval)
         return Report(
             version=__version__,
             mode=mode,

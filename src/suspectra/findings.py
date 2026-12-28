@@ -60,6 +60,7 @@ class Kind(StrEnum):
     SUPPLY_CHAIN = "supply-chain"
     PERMISSIONS = "permissions"
     WORKFLOW = "workflow"
+    CHANGED = "changed-after-approval"
     OTHER = "other"
 
 

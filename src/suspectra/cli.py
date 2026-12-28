@@ -13,8 +13,9 @@ from rich.table import Table
 from rich.text import Text
 
 from suspectra import __version__, runner
+from suspectra.approvals import ApprovalError, Approvals
 from suspectra.cache import Cache
-from suspectra.findings import Report, Severity
+from suspectra.findings import Report, Severity, clean
 from suspectra.install import InstallError, State, Toolbox
 from suspectra.pins import PINS, Pin
 from suspectra.show import show
@@ -85,6 +86,48 @@ def scan(
 ) -> None:
     """Is my own project safe? Looks for risky code, leaked keys, old packages and weak automation."""
     _run("scan", folder, as_json, output, fail_on, fresh)
+
+
+@app.command()
+def approve(
+    folder: Folder,
+    forget: Annotated[bool, typer.Option("--forget", help="Remove the approval instead.")] = False,
+) -> None:
+    """Remember this exact version of a skill, so you are warned if it changes later."""
+    errors = Console(stderr=True, highlight=False)
+    try:
+        if forget:
+            known = Approvals().forget(folder)
+            print("Approval removed." if known else "This skill was not approved.")
+            return
+        count = Approvals().approve(folder)
+    except (ApprovalError, IntakeError) as error:
+        errors.print(Text(str(error), "bold red"))
+        raise typer.Exit(2) from error
+    print(f"Approved this version ({count} files). You approved it; Suspectra did not check it just now.")
+
+
+@app.command(epilog="Exit code: 0 nothing changed, 1 something changed, 2 the list cannot be read.")
+def approved() -> None:
+    """Are my approved skills still the same? Checks all of them at once."""
+    screen, approvals = Console(highlight=False), Approvals()
+    try:
+        entries = approvals.all()
+    except ApprovalError as error:
+        Console(stderr=True, highlight=False).print(Text(str(error), "bold red"))
+        raise typer.Exit(2) from error
+    if not entries:
+        print("You have not approved any skills yet.")
+    different = False
+    for place, entry in entries.items():
+        problem = approvals.check(place, entry)
+        different = different or bool(problem)
+        state = Text("CHANGED  ", "bold red") if problem else Text("same     ", "green")
+        screen.print(state + Text(clean(place, 1000)))
+        if problem:
+            screen.print(Text(f"         {clean(problem, 600)}"))
+    if different:
+        raise typer.Exit(1)
 
 
 @app.command()
