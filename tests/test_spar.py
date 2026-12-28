@@ -54,8 +54,12 @@ def test_the_contract_is_required_and_must_use_paths_not_addresses(tmp_path):
         spar.read_contract(app_folder(tmp_path, worse))
 
 
+CLOSED = b'[{"Subnet":"172.19.0.0/16"}]'  # what Docker 29 answers for an isolated network
+
+
 def test_the_network_is_internal_and_no_port_is_ever_published():
     assert "--internal" in spar.network_args("n")
+    assert "com.docker.network.bridge.gateway_mode_ipv4=isolated" in spar.network_args("n")
     app = spar.app_args("n", "app", "img", {"PORT": "3000"})
     db = spar.db_args("n", "db", "pg", "pw")
     prober = spar.prober_args("n", "http://app:3000", "box", CONTRACT)
@@ -70,6 +74,8 @@ def test_everything_started_is_torn_down_even_when_the_prober_fails(tmp_path, mo
 
     def fake(args, timeout=30, stdin=b""):
         calls.append(list(args))
+        if args[:2] == ["network", "inspect"]:
+            return Done(0, CLOSED, "")
         if args[0] == "build":
             return Done(0, b"sha256:app\n", "")
         if args[:2] == ["run", "--detach"]:
@@ -87,6 +93,34 @@ def test_everything_started_is_torn_down_even_when_the_prober_fails(tmp_path, mo
     removed = [c for c in calls if c[0] in ("rm", "image", "network") and ("--force" in c)]
     assert any(c[0] == "rm" for c in removed)  # containers
     assert any(c[:2] == ["image", "rm"] for c in removed)  # the app image we built
+    assert calls[-1][:2] == ["network", "rm"]
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"create": Done(1, b"", "unknown gateway mode isolated")},  # Docker 27 refuses the setting
+        {
+            "inspect": Done(0, b'[{"Subnet":"172.18.0.0/16","Gateway":"172.18.0.1"}]', "")
+        },  # an older one ignores it: this computer is reachable
+        {"inspect": Done(1, b"", "gone")},  # we could not find out
+        {"inspect": Done(0, b"null", "")},
+        {"inspect": Done(0, b"not json", "")},
+    ],
+)
+def test_nothing_is_started_when_the_network_is_not_cut_off_from_this_computer(
+    tmp_path, monkeypatch, answers
+):
+    calls = []
+
+    def fake(args, timeout=30, stdin=b""):
+        calls.append(list(args))
+        return answers.get(args[1], Done(0, CLOSED, ""))
+
+    monkeypatch.setattr(spar.docker, "call", fake)
+    with pytest.raises(EngineFailure, match="Docker 28"):
+        spar.run_sparring(app_folder(tmp_path), CONTRACT, "box")
+    assert not [c for c in calls if c[0] in ("run", "build")]
     assert calls[-1][:2] == ["network", "rm"]
 
 

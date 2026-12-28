@@ -1,8 +1,8 @@
 """Sparring: start a private copy of the user's own app and exercise it as fake users.
 
 Everything runs inside Docker on an internal network: the app, a throwaway database, and the prober.
-An internal network has no way out to the internet and no way in, and no port is published to this
-computer, so the prober can reach only the app Suspectra started here. No other address is possible,
+An isolated internal network has no way out to the internet or to this computer, and no port is published,
+so the prober can reach only the app Suspectra started here. No other address is possible,
 so there is nothing to allow and no way to point it at anything else.
 
 The app folder must hold a `suspectra.json` contract (which routes to exercise) and a Dockerfile.
@@ -112,8 +112,35 @@ def _paths(spec: Any) -> list[str]:
 
 
 def network_args(net: str) -> list[str]:
-    # --internal cuts the network off from the internet and from this computer.
-    return ["network", "create", "--internal", net]
+    # --internal cuts the network off from the internet. This computer would still have an address in it, so
+    # the app could reach services running here; the isolated mode (Docker 28 and newer) takes that away.
+    isolated = "com.docker.network.bridge.gateway_mode_ipv4=isolated"
+    return ["network", "create", "--internal", "--opt", isolated, net]
+
+
+def open_network(net: str) -> None:
+    """Create the network and make sure Docker really cut it off: an older one may ignore the setting."""
+    made = docker.call(network_args(net), 60)
+    if made.code:
+        why = last_line(made.err)
+    elif _cut_off(docker.call(["network", "inspect", "--format", "{{json .IPAM.Config}}", net], 30)):
+        return
+    else:
+        why = "Docker kept a way to reach this computer"
+    raise EngineFailure(f"could not make a closed network; Docker 28 or newer is needed ({why})")
+
+
+def _cut_off(seen: Done) -> bool:
+    """True only when Docker lists the network's addresses and none of them belongs to this computer."""
+    try:
+        ranges: Any = json.loads(seen.out) if seen.code == 0 else None
+    except ValueError:
+        return False
+    return (
+        isinstance(ranges, list)
+        and bool(ranges)
+        and all(isinstance(r, dict) and not r.get("Gateway") for r in ranges)
+    )
 
 
 def db_args(net: str, name: str, image: str, password: str) -> list[str]:
@@ -206,7 +233,7 @@ def run_sparring(folder: Path, contract: dict[str, Any], image: str) -> ProbeRep
     env.setdefault("PORT", str(port))
     made: list[tuple[str, str]] = []
     try:
-        _started(docker.call(network_args(net), 60), "network")
+        open_network(net)
         if contract.get("database", "postgres"):
             made.append(("container", db))
             _started(
