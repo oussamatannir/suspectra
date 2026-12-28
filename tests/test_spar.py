@@ -46,6 +46,15 @@ def test_the_contract_is_required_and_must_use_paths_not_addresses(tmp_path):
     }
     with pytest.raises(IntakeError, match="addresses"):
         spar.read_contract(app_folder(tmp_path, bad))
+    for place in ("health", "signup"):
+        value = (
+            "@elsewhere.example/" if place == "health" else {"method": "POST", "path": "@elsewhere.example"}
+        )
+        with pytest.raises(IntakeError, match="addresses"):
+            spar.read_contract(app_folder(tmp_path, {**CONTRACT, place: value}))
+    for broken in ({"checks": "x"}, {"checks": ["x"]}, {"checks": []}, {"signup": None}):
+        with pytest.raises(IntakeError, match=r"suspectra\.json"):
+            spar.read_contract(app_folder(tmp_path, {**CONTRACT, **broken}))
     worse = {
         **CONTRACT,
         "checks": [{"id": "x", "type": "nonsense", "request": {"method": "GET", "path": "/x"}}],

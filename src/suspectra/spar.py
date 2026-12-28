@@ -74,7 +74,9 @@ def read_contract(folder: Path) -> dict[str, Any]:
         raise IntakeError("That folder does not exist.")
     where = folder / "suspectra.json"
     if not where.is_file():
-        raise IntakeError("Put a suspectra.json next to the app, describing its routes. See the README.")
+        raise IntakeError(
+            "Put a suspectra.json next to the app, describing its routes. See docs/SPARRING.md."
+        )
     try:
         contract = json.loads(where.read_text("utf-8"))
     except ValueError as error:
@@ -83,7 +85,21 @@ def read_contract(folder: Path) -> dict[str, Any]:
         raise IntakeError("suspectra.json must be a JSON object.")
     if not (folder / "Dockerfile").is_file() and not contract.get("image"):
         raise IntakeError('Add a Dockerfile for the app, or name a built image as "image" in suspectra.json.')
-    specs = [contract.get("signup"), contract.get("login"), *_check_specs(contract)]
+    checks = contract.get("checks")
+    if (
+        not isinstance(checks, list)
+        or not checks
+        or not all(isinstance(c, dict) and "id" in c for c in checks)
+    ):
+        raise IntakeError('suspectra.json needs "checks": a list of checks, each with an "id" and a "type".')
+    if not _paths(contract.get("signup")):
+        raise IntakeError('suspectra.json needs "signup": the route that makes a new user.')
+    specs = [
+        {"path": str(contract.get("health", "/"))},
+        contract.get("signup"),
+        contract.get("login"),
+        *_check_specs(contract),
+    ]
     for spec in specs:
         for value in _paths(spec):
             if not value.startswith("/"):
@@ -91,7 +107,7 @@ def read_contract(folder: Path) -> dict[str, Any]:
                     "Routes in suspectra.json must be paths starting with '/', not whole "
                     f"addresses. Found: {value!r}"
                 )
-    for check in contract.get("checks", []):
+    for check in checks:
         if check.get("type") not in CHECKS:
             raise IntakeError(f"Unknown check type {check.get('type')!r} in suspectra.json.")
     return contract

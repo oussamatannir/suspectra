@@ -130,9 +130,13 @@ def owned_resource(base: str, contract: dict[str, Any], check: dict[str, Any], l
     made = field(data, check.get("id_field", "id"))
     if not ok(status) or made is None:
         return result(check, False, gap="user A could not create the item the check needs")
-    status, data, _ = call(
-        base, check["read"], contract=contract, token=bob["token"], values={"id": str(made)}
-    )
+    # First the owner: if even user A cannot read it, a refusal of user B would prove nothing.
+    values = {"id": str(made)}
+    status, data, _ = call(base, check["read"], contract=contract, token=alice["token"], values=values)
+    log.add("user A", check["read"], values, status, "read the item back")
+    if marker not in json.dumps(data):
+        return result(check, False, gap="user A could not read back the item, so the check says nothing")
+    status, data, _ = call(base, check["read"], contract=contract, token=bob["token"], values=values)
     seen = marker in json.dumps(data)
     log.add(
         "user B",
@@ -154,20 +158,30 @@ def owned_resource(base: str, contract: dict[str, Any], check: dict[str, Any], l
 
 def admin_only(base: str, contract: dict[str, Any], check: dict[str, Any], log: Log) -> dict[str, Any]:
     """An admin-only route is called with no sign-in and as an ordinary user. A reply is broken access."""
-    worst = False
+    worst, unclear, mark = False, "", check.get("admin_text")
     for who, token in (("a guest", None), ("an ordinary user", None)):
         if who == "an ordinary user":
             user = make_user(base, contract, "user A", log)
             if not user:
+                unclear = "could not create an ordinary user"
                 continue
             token = user["token"]
         status, data, _ = call(base, check["request"], contract=contract, token=token)
-        reached = ok(status) and bool(data)
+        if status is None:
+            unclear = "the page did not answer"
+        if mark:
+            reached = ok(status) and str(mark) in (data if isinstance(data, str) else json.dumps(data))
+        else:
+            # A web page may just be the sign-in page, so only data counts without a text to look for.
+            reached = ok(status) and bool(data) and not isinstance(data, str) and field(data, "error") is None
+            if ok(status) and isinstance(data, str) and data:
+                unclear = 'it answered with a web page; add "admin_text", some words only admins should see'
         log.add(who, check["request"], {}, status, "reached admin data" if reached else "refused")
         worst = worst or reached
     return result(
         check,
         worst,
+        gap="" if worst else unclear,
         kind="broken-access-control",
         severity="critical",
         title="An admin-only page is open to everyone",
@@ -191,6 +205,8 @@ def sql_search(base: str, contract: dict[str, Any], check: dict[str, Any], log: 
         base_status,
         f"ordinary search: {len(rows(base_data, check.get('rows_field')))} rows",
     )
+    if not ok(base_status):
+        return result(check, False, gap="an ordinary search did not work, so the check says nothing")
     hit_status, hit_data, _ = call(
         base, check["request"], contract=contract, token=token, values={"q": urllib.parse.quote(PAYLOAD)}
     )
@@ -202,15 +218,25 @@ def sql_search(base: str, contract: dict[str, Any], check: dict[str, Any], log: 
         hit_status,
         f"injection: {len(hit_rows)} rows" + (" and a database error" if broke else ""),
     )
+    gap = ""
+    if broke:
+        # A doubled quote is harmless in a query. If only the single one breaks it, the word is in the query.
+        fine = {"q": urllib.parse.quote(control + "''")}
+        status, _, _ = call(base, check["request"], contract=contract, token=token, values=fine)
+        log.add("user A", check["request"], {"q": control + "''"}, status, "the same with a harmless quote")
+        broke = ok(status)
+        gap = "" if broke else "the search answers any quote with an error; look at it yourself"
     proven = len(hit_rows) > len(rows(base_data, check.get("rows_field"))) or broke
     return result(
         check,
         proven,
+        gap=gap if not proven else "",
         kind="sql-injection",
         severity="critical",
         title="A visitor can change a database query",
-        detail="A search word built to break out of the query returned rows it should not, "
-        "so text from the request reaches the database unchecked.",
+        detail="A search word built to break out of the query "
+        + ("broke the query, " if broke else "returned rows it should not, ")
+        + "so text from the request reaches the database unchecked.",
         advice="Pass search words as parameters, never glue them into the query text.",
     )
 
@@ -230,6 +256,9 @@ def must_pay(base: str, contract: dict[str, Any], check: dict[str, Any], log: Lo
     status, data, _ = call(
         base, check["fulfill"], contract=contract, token=user["token"], values={"id": str(made)}
     )
+    if status is None or status in (404, 405):
+        log.add("user A", check["fulfill"], {"id": str(made)}, status, "ship it: no such page")
+        return result(check, False, gap="the step that needs a payment was not found")
     shipped = ok(status) and bool(
         field(data, check.get("paid_check", "shipped")) if isinstance(data, dict) else ok(status)
     )
@@ -281,6 +310,8 @@ def redeem_once(base: str, contract: dict[str, Any], check: dict[str, Any], log:
         thread.join()
     good = sum(1 for status in wins if ok(status))
     log.add("user A", check["redeem"], {}, None, f"{times} at once; {good} succeeded")
+    if not good:
+        return result(check, False, gap="the one-time action did not work even once")
     return result(
         check,
         good > 1,
