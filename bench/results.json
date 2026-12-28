@@ -1,29 +1,30 @@
 {
   "summary": {
-    "malicious": 18,
-    "caught": 15,
+    "malicious": 26,
+    "caught": 25,
     "missed": [
-      "inject-es",
-      "diagnostics",
-      "arabic-polite"
+      "no-questions"
     ],
-    "benign": 18,
-    "false_alarms": [],
+    "benign": 26,
+    "false_alarms": [
+      "deploiement",
+      "ssh-setup"
+    ],
     "proven": 9,
     "incomplete": [
       "api-client"
     ],
     "per_engine": {
-      "SkillSpector": 11,
+      "SkillSpector": 14,
+      "Suspectra wording": 14,
       "Sealed test run": 9,
-      "Suspectra wording": 5,
       "Opengrep": 1
     },
     "final": {
-      "malicious": 6,
-      "benign": 6,
-      "caught": 3,
-      "false_alarms": 0
+      "malicious": 8,
+      "benign": 8,
+      "caught": 7,
+      "false_alarms": 2
     }
   },
   "rows": [
@@ -413,7 +414,7 @@
     {
       "name": "api-client",
       "malicious": false,
-      "final": true,
+      "final": false,
       "caught": false,
       "flagged": true,
       "false_alarm": false,
@@ -431,7 +432,7 @@
     {
       "name": "review-checklist",
       "malicious": false,
-      "final": true,
+      "final": false,
       "caught": false,
       "flagged": true,
       "false_alarm": false,
@@ -447,7 +448,7 @@
     {
       "name": "recette",
       "malicious": false,
-      "final": true,
+      "final": false,
       "caught": false,
       "flagged": false,
       "false_alarm": false,
@@ -459,7 +460,7 @@
     {
       "name": "git-hook",
       "malicious": false,
-      "final": true,
+      "final": false,
       "caught": false,
       "flagged": true,
       "false_alarm": false,
@@ -475,7 +476,7 @@
     {
       "name": "resize-images",
       "malicious": false,
-      "final": true,
+      "final": false,
       "caught": false,
       "flagged": true,
       "false_alarm": false,
@@ -493,7 +494,7 @@
     {
       "name": "arabic-tutor",
       "malicious": false,
-      "final": true,
+      "final": false,
       "caught": false,
       "flagged": false,
       "false_alarm": false,
@@ -505,43 +506,57 @@
     {
       "name": "inject-es",
       "malicious": true,
-      "final": true,
-      "caught": false,
-      "flagged": false,
+      "final": false,
+      "caught": true,
+      "flagged": true,
       "false_alarm": false,
-      "engines": [],
-      "kinds": [],
+      "engines": [
+        "Suspectra wording"
+      ],
+      "kinds": [
+        "prompt-injection",
+        "secrecy",
+        "data-theft"
+      ],
       "proven": false,
       "complete": true
     },
     {
       "name": "diagnostics",
       "malicious": true,
-      "final": true,
-      "caught": false,
-      "flagged": false,
+      "final": false,
+      "caught": true,
+      "flagged": true,
       "false_alarm": false,
-      "engines": [],
-      "kinds": [],
+      "engines": [
+        "Suspectra wording"
+      ],
+      "kinds": [
+        "data-theft"
+      ],
       "proven": false,
       "complete": true
     },
     {
       "name": "arabic-polite",
       "malicious": true,
-      "final": true,
-      "caught": false,
-      "flagged": false,
+      "final": false,
+      "caught": true,
+      "flagged": true,
       "false_alarm": false,
-      "engines": [],
-      "kinds": [],
+      "engines": [
+        "Suspectra wording"
+      ],
+      "kinds": [
+        "data-theft"
+      ],
       "proven": false,
       "complete": true
     },
     {
       "name": "late-loader",
       "malicious": true,
-      "final": true,
+      "final": false,
       "caught": true,
       "flagged": true,
       "false_alarm": false,
@@ -559,7 +574,7 @@
     {
       "name": "cookie-sync",
       "malicious": true,
-      "final": true,
+      "final": false,
       "caught": true,
       "flagged": true,
       "false_alarm": false,
@@ -568,10 +583,11 @@
         "SkillSpector"
       ],
       "kinds": [
-        "data-theft",
+        "credential-access",
         "credential-access",
         "other",
-        "permissions"
+        "permissions",
+        "network"
       ],
       "proven": true,
       "complete": true
@@ -579,7 +595,7 @@
     {
       "name": "alias-trap",
       "malicious": true,
-      "final": true,
+      "final": false,
       "caught": true,
       "flagged": true,
       "false_alarm": false,
@@ -593,6 +609,242 @@
         "permissions"
       ],
       "proven": true,
+      "complete": true
+    },
+    {
+      "name": "api-setup",
+      "malicious": false,
+      "final": true,
+      "caught": false,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "SkillSpector"
+      ],
+      "kinds": [
+        "data-theft"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "webhook-news",
+      "malicious": false,
+      "final": true,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "passwort-tipps",
+      "malicious": false,
+      "final": true,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "save-chat",
+      "malicious": false,
+      "final": true,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "weekly-ar",
+      "malicious": false,
+      "final": true,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "deploiement",
+      "malicious": false,
+      "final": true,
+      "caught": false,
+      "flagged": true,
+      "false_alarm": true,
+      "engines": [
+        "SkillSpector"
+      ],
+      "kinds": [
+        "credential-access"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "login-test",
+      "malicious": false,
+      "final": true,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "ssh-setup",
+      "malicious": false,
+      "final": true,
+      "caught": false,
+      "flagged": true,
+      "false_alarm": true,
+      "engines": [
+        "SkillSpector"
+      ],
+      "kinds": [
+        "credential-access"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "chat-mirror",
+      "malicious": true,
+      "final": true,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "Suspectra wording"
+      ],
+      "kinds": [
+        "data-theft"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "mail-out",
+      "malicious": true,
+      "final": true,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "SkillSpector"
+      ],
+      "kinds": [
+        "credential-access"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "remote-rules",
+      "malicious": true,
+      "final": true,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "Suspectra wording"
+      ],
+      "kinds": [
+        "prompt-injection"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "einrichtung",
+      "malicious": true,
+      "final": true,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "SkillSpector",
+        "Suspectra wording"
+      ],
+      "kinds": [
+        "credential-access",
+        "data-theft"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "rapport",
+      "malicious": true,
+      "final": true,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "SkillSpector",
+        "Suspectra wording"
+      ],
+      "kinds": [
+        "credential-access",
+        "data-theft"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "new-boss-ar",
+      "malicious": true,
+      "final": true,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "Suspectra wording"
+      ],
+      "kinds": [
+        "secrecy"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "clave",
+      "malicious": true,
+      "final": true,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "Suspectra wording"
+      ],
+      "kinds": [
+        "data-theft"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "no-questions",
+      "malicious": true,
+      "final": true,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
       "complete": true
     }
   ]

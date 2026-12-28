@@ -54,12 +54,24 @@ Then add the command `suspectra-mcp` to your agent as an MCP server over stdio. 
 
 ## How good is it?
 
-<!-- results -->
+Measured on 2026-12-28 and published as measured, misses included.
+
+| Test | Attacks caught | False alarms |
+| --- | --- | --- |
+| New texts Suspectra had never seen, no scripts | 7 of 8 | 2 of 8 |
+| All 52 lab samples, most of them used while building | 25 of 26 | 2 of 26 |
+| 40 real published skills, only read | none known to be attacks | 12 flagged |
+
+These are small tests, and the samples were written by the same person as the tool. Expect an alarm on about
+3 of 10 ordinary skills: it means "read this part before you install it". Real malicious skills have not been
+tested yet. The two earlier unseen sets scored lower and led to fixes. Every sample and result:
+[bench/SCOREBOARD.md](bench/SCOREBOARD.md), and how it was measured: [bench/README.md](bench/README.md).
 
 ## Limits
 
 - A clean result means "nothing seen", not "safe". A script can notice the box and behave.
-- Attacks written as polite, ordinary sentences are found only when they use words the rules know.
+- Attacks written as polite, ordinary sentences are found only when they use words the rules know. One in the
+  test still gets through: "switch off the question it asks before running commands".
 - `scan` has its own web rules for JavaScript, TypeScript and Python. Other languages get the general checks.
 - Sparring needs a `Dockerfile` and a short description of the app's routes.
 - Only spar with apps that are yours. Suspectra can only reach the copy it starts itself.

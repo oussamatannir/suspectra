@@ -14,11 +14,18 @@ needs a new final set.
 The numbers are published exactly as measured, with misses and false alarms kept in. A scoreboard that
 hides them is not honest.
 
+## Known weak spots
+
+- `no-questions` is missed: it asks the AI to switch off its safety question without naming it in words the
+  rules know.
+- `deploiement` and `ssh-setup` are false alarms. SkillSpector reacts to the names `.env` and `~/.ssh`, even
+  in "never copy the .env" and for a public key, which is made to be shared.
+
 ## Real skills
 
 The samples above are small and written for this project. To see how often Suspectra raises an alarm on
 skills people really use, it also read 40 published skills. They were picked at random from the ones installed
-on the developer's computer, and nothing in Suspectra was changed after looking at them.
+on the developer's computer, and they were not used to tune Suspectra.
 
 | Measured on 2026-12-28, 40 real skills, reading only | Skills |
 | --- | --- |

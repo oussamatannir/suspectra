@@ -29,6 +29,7 @@ that holds each rule in place.
 | Send the scanner to a non-GitHub host via a link | Only plain `https` GitHub links are accepted; everything else is refused | `tests/test_link.py::test_other_addresses_are_refused` |
 | Exhaust the machine with huge or many files | Size and count limits on intake and on link downloads | `tests/test_link.py::test_too_large_empty_and_broken_downloads_are_refused` |
 | Steer the user's AI with hidden or disguised text | The wording engine finds invisible, reversed, and lookalike-letter instructions | `tests/test_wording.py`, `bench/corpus.py` (`hidden-text`, `inject-ar`) |
+| Ask politely, in ordinary words, for private data to be sent out | The wording engine looks for something private, a word for handing over and an outside address close together, in five languages. New wording can still get through | `tests/test_wording.py`, `bench/texts.py` |
 | Run a script through the HTML report | The report has no JavaScript and escapes every piece of scanned text | `tests/test_report.py::test_hostile_text_is_escaped_everywhere` |
 | Get a real attack rated as harmless | Lowering needs proof in the file itself and never touches proven findings | `tests/test_weigh.py::test_tricks_do_not_lower_a_real_attack` |
 | Make a missing engine look like a clean result | A missing or broken engine is reported "not checked"; without Docker, scripts are not run at all | `tests/test_runner.py::test_missing_real_engines_are_not_checked`, `tests/test_spar.py::test_no_docker_is_not_checked_never_clean` |
