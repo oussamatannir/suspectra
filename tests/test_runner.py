@@ -55,7 +55,8 @@ def test_a_broken_engine_is_not_checked_and_never_clean(write, act, reason):
 
 def test_missing_real_engines_are_not_checked(write):
     report = runner.scan(write({"a.js": "1", "SKILL.md": "hi"}), "skill")
-    outside = [e for e in report.engines if e.engine != "Suspectra wording"]  # that one is built in
+    # The wording check is built in, and this sample has no pictures to read.
+    outside = [e for e in report.engines if e.engine not in ("Suspectra wording", "Text in pictures")]
     assert {e.status for e in outside} == {Status.NOT_CHECKED}
     box = outside.pop()
     assert box.reasons == ["needs Docker, which is not installed"]

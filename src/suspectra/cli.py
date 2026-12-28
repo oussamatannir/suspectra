@@ -17,6 +17,7 @@ from suspectra.approvals import ApprovalError, Approvals
 from suspectra.cache import Cache
 from suspectra.findings import Report, Severity, clean
 from suspectra.install import InstallError, State, Toolbox
+from suspectra.link import download, is_link
 from suspectra.pins import PINS, Pin
 from suspectra.show import show
 from suspectra.snapshot import IntakeError
@@ -34,6 +35,7 @@ class Limit(StrEnum):
 
 
 Folder = Annotated[Path, typer.Argument(help="The folder to check.", show_default=False)]
+Target = Annotated[str, typer.Argument(help="The folder to check, or a GitHub link.", show_default=False)]
 AsJson = Annotated[bool, typer.Option("--json", help="Print the full report as JSON, for programs.")]
 SaveTo = Annotated[Path | None, typer.Option("--output", "-o", help="Also save the JSON report here.")]
 FailOn = Annotated[Limit, typer.Option(help="Smallest severity that gives exit code 1.")]
@@ -48,7 +50,7 @@ def exit_code(report: Report, limit: Severity) -> int:
 
 def _run(
     mode: str,
-    folder: Path,
+    target: str,
     as_json: bool,
     output: Path | None,
     fail_on: Limit,
@@ -58,7 +60,14 @@ def _run(
     screen, errors = Console(highlight=False), Console(stderr=True, highlight=False)
     try:
         with errors.status("Checking…"):
-            report = runner.scan(folder, mode, cache=Cache(enabled=not fresh), read_only=read_only)
+            cache = Cache(enabled=not fresh)
+            if mode == "skill" and is_link(target):
+                with download(target) as got:
+                    report = runner.scan(
+                        got.folder, mode, cache=cache, read_only=read_only, unread=got.unread, notes=got.notes
+                    )
+            else:
+                report = runner.scan(Path(target), mode, cache=cache, read_only=read_only)
     except IntakeError as error:
         errors.print(Text(str(error), "bold red"))
         raise typer.Exit(2) from error
@@ -74,7 +83,7 @@ def _run(
 
 @app.command(epilog=EXIT_CODES)
 def skill(
-    folder: Folder,
+    target: Target,
     as_json: AsJson = False,
     output: SaveTo = None,
     fail_on: FailOn = Limit.MEDIUM,
@@ -87,7 +96,7 @@ def skill(
 
     The scripts never run directly on this computer. Without Docker they are not run at all.
     """
-    _run("skill", folder, as_json, output, fail_on, fresh, read_only)
+    _run("skill", target, as_json, output, fail_on, fresh, read_only)
 
 
 @app.command(epilog=EXIT_CODES)
@@ -99,7 +108,7 @@ def scan(
     fresh: Fresh = False,
 ) -> None:
     """Is my own project safe? Looks for risky code, leaked keys, old packages and weak automation."""
-    _run("scan", folder, as_json, output, fail_on, fresh)
+    _run("scan", str(folder), as_json, output, fail_on, fresh)
 
 
 @app.command()

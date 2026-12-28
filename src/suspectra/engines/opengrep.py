@@ -10,8 +10,9 @@ from suspectra.snapshot import Snapshot
 
 OUR_RULES = Path(__file__).parent.parent / "data" / "rules"
 LEVELS = {"error": Severity.HIGH, "warning": Severity.MEDIUM, "info": Severity.LOW}
-# Languages the malicious-code rules can read, on top of JavaScript and TypeScript.
-MORE_CODE = CODE | {".py", ".sh", ".bash", ".php", ".rb", ".lua", ".java", ".go", ".cs"}
+OUR_CODE = CODE | {".py"}
+# Languages the malicious-code rules can read on top of ours.
+MORE_CODE = OUR_CODE | {".sh", ".bash", ".php", ".rb", ".lua", ".java", ".go", ".cs"}
 BATCH = 100
 
 
@@ -38,7 +39,11 @@ def parse(answer: Any, job: Job) -> tuple[Answer, set[str]]:
         )
     for error in answer.get("errors") or []:
         where = job.relative(str(error["path"])) if error.get("path") else ""
-        result.gaps.append(f"{where} could only be partly read" if where else "one of the rules did not work")
+        # An absolute path here is one of our own rule files, not a file of the project.
+        inside = bool(where) and not Path(where).is_absolute()
+        result.gaps.append(
+            f"{where} could only be partly read" if inside else "one of the rules did not work"
+        )
     return result, {job.relative(p) for p in answer["paths"]["scanned"]}
 
 
@@ -52,7 +57,7 @@ class Opengrep(Engine):
 
     @staticmethod
     def _suffixes(snapshot: Snapshot) -> set[str]:
-        return MORE_CODE if snapshot.mode == "skill" else CODE
+        return MORE_CODE if snapshot.mode == "skill" else OUR_CODE
 
     def _rules(self, job: Job) -> list[Path]:
         # The malicious-code rules flag things that are normal in your own project, so only skills get them.

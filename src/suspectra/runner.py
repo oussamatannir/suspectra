@@ -83,6 +83,8 @@ def scan(
     cache: Cache | None = None,
     engines: Sequence[Engine] | None = None,
     read_only: bool = False,
+    unread: Sequence[str] = (),
+    notes: Sequence[str] = (),
 ) -> Report:
     tools, cache = tools or Toolbox(), cache or Cache()
     with take(target, mode) as snapshot, ThreadPoolExecutor(AT_ONCE) as pool:
@@ -97,8 +99,8 @@ def scan(
             target=target.resolve().name,
             fingerprint=snapshot.fingerprint,
             files=len(snapshot.files),
-            unread=snapshot.unread,
-            notes=snapshot.notes,
+            unread=[*unread, *snapshot.unread],
+            notes=[*notes, *snapshot.notes],
             engines=results,
             findings=merge(f for r in results for f in r.findings),
         )

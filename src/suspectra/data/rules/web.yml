@@ -1,3 +1,4 @@
+# Suspectra's own rules for web projects. Each has a bad and a good example in tests/test_web_rules.py.
 rules:
   - id: express-command-injection
     languages: [javascript, typescript]
@@ -5,14 +6,197 @@ rules:
     message: Text from the request reaches a system command, so a visitor could run their own commands.
     metadata: {kind: command-injection, title: A visitor can run commands on the server}
     mode: taint
-    pattern-sources: [{pattern: $REQ.body}, {pattern: $REQ.params}, {pattern: $REQ.query}]
-    pattern-sinks: [{pattern: "exec($X, ...)"}, {pattern: "execSync($X, ...)"}]
+    pattern-sources: &request
+      - pattern: $REQ.body
+      - pattern: $REQ.params
+      - pattern: $REQ.query
+      - pattern: $REQ.headers
+      - pattern: $REQ.cookies
+      - pattern: $REQ.nextUrl.searchParams
+      - pattern: await $REQ.json()
+      - pattern: await $REQ.formData()
+    pattern-sinks: [{pattern: "exec($X, ...)"}, {pattern: "execSync($X, ...)"}, {pattern: "$CP.exec($X, ...)"}, {pattern: "$CP.execSync($X, ...)"}]
   - id: express-sql-injection
     languages: [javascript, typescript]
     severity: ERROR
     message: Text from the request is glued into a database query, so a visitor could change what it does.
     metadata: {kind: sql-injection, title: A visitor can change a database query}
     mode: taint
-    pattern-sources: [{pattern: $REQ.body}, {pattern: $REQ.params}, {pattern: $REQ.query}]
+    pattern-sources: *request
     pattern-sinks:
-      - patterns: [{pattern: "$DB.query($X, ...)"}, {focus-metavariable: $X}]
+      - patterns:
+          - pattern-either: [{pattern: "$DB.query($X, ...)"}, {pattern: "$DB.$queryRawUnsafe($X, ...)"}, {pattern: "$DB.$executeRawUnsafe($X, ...)"}, {pattern: "$DB.raw($X, ...)"}]
+          - focus-metavariable: $X
+  - id: nosql-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: The whole request is used as a database filter, so a visitor can send one that matches everything.
+    metadata: {kind: sql-injection, title: A visitor can change a database filter}
+    pattern-either:
+      - pattern: $M.find($REQ.body)
+      - pattern: $M.find($REQ.query)
+      - pattern: $M.findOne($REQ.body)
+      - pattern: $M.findOne($REQ.query)
+      - pattern: "$M.findOne({..., password: $REQ.body.$P, ...})"
+  - id: path-traversal
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A file name from the request is opened, so a visitor could read other files with "../".
+    metadata: {kind: path-traversal, title: A visitor can choose which file the server opens}
+    mode: taint
+    pattern-sources: *request
+    pattern-sanitizers: [{pattern: path.basename(...)}, {pattern: basename(...)}]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fs.readFile($X, ...)
+              - pattern: fs.readFileSync($X, ...)
+              - pattern: fs.createReadStream($X, ...)
+              - pattern: fs.writeFile($X, ...)
+              - pattern: fs.writeFileSync($X, ...)
+              - pattern: fs.unlink($X, ...)
+              - pattern: fs.promises.readFile($X, ...)
+              - pattern: $RES.download($X, ...)
+              - patterns: [{pattern: "$RES.sendFile($X, ...)"}, {pattern-not: "$RES.sendFile($X, {..., root: $R, ...}, ...)"}]
+          - focus-metavariable: $X
+  - id: server-side-request
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: The server fetches an address the visitor chooses, so they can reach things only the server can see.
+    metadata: {kind: server-request, title: A visitor can make the server open any address}
+    mode: taint
+    pattern-sources: *request
+    pattern-sinks:
+      - patterns:
+          - pattern-either: [{pattern: "fetch($X, ...)"}, {pattern: "axios($X, ...)"}, {pattern: "axios.get($X, ...)"}, {pattern: "axios.post($X, ...)"}, {pattern: "http.get($X, ...)"}, {pattern: "https.get($X, ...)"}]
+          - pattern-not: fetch(`$HOST...`, ...)
+          - focus-metavariable: $X
+  - id: open-redirect
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: The page a visitor is sent to comes from the link itself, so a trusted link can lead to a fake site.
+    metadata: {kind: open-redirect, title: Links to this site can lead anywhere}
+    mode: taint
+    pattern-sources: *request
+    pattern-sinks:
+      - patterns: [{pattern-either: [{pattern: $RES.redirect($X)}, {pattern: "$RES.redirect($CODE, $X)"}]}, {focus-metavariable: $X}]
+  - id: request-in-page
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Text from the request is put into a page as it is, so a link could run code in another visitor's browser.
+    metadata: {kind: cross-site-scripting, title: A link can run code in a visitor's browser}
+    mode: taint
+    pattern-sources: *request
+    pattern-sanitizers: [{pattern: escapeHtml(...)}, {pattern: encodeURIComponent(...)}, {pattern: $X.sanitize(...)}, {pattern: Number(...)}, {pattern: parseInt(...)}]
+    pattern-sinks:
+      - patterns:
+          - pattern-either: [{pattern: "$RES.send(`...${$X}...`)"}, {pattern: "$RES.send(\"...\" + $X)"}, {pattern: "$RES.send(\"...\" + $X + $Y)"}]
+          - focus-metavariable: $X
+  - id: raw-html
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: This shows text as page code. If any of it comes from a user, it can run in other people's browsers.
+    metadata: {kind: cross-site-scripting, title: Text is shown as page code without cleaning}
+    patterns:
+      - pattern-either:
+          - pattern: "<$T dangerouslySetInnerHTML={{__html: $X}} />"
+          - pattern: $EL.innerHTML = $X
+          - pattern: document.write($X)
+      - pattern-not: "<$T dangerouslySetInnerHTML={{__html: \"...\"}} />"
+      - pattern-not: "<$T dangerouslySetInnerHTML={{__html: $C.sanitize(...)}} />"
+      - pattern-not: "<$T dangerouslySetInnerHTML={{__html: JSON.stringify(...)}} />"
+      - pattern-not: $EL.innerHTML = "..."
+      - pattern-not: $EL.innerHTML = $C.sanitize(...)
+  - id: request-as-code
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Text from the request is run as program code.
+    metadata: {kind: code-execution, title: A visitor can run code on the server}
+    mode: taint
+    pattern-sources: *request
+    pattern-sinks: [{pattern: eval(...)}, {pattern: new Function(...)}, {pattern: vm.runInNewContext(...)}, {pattern: vm.runInThisContext(...)}]
+  - id: login-token-not-checked
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: The login token is read without checking its signature, so anyone can write their own.
+    metadata: {kind: weak-login, title: Anyone can make a valid login token}
+    pattern-either:
+      - patterns: [{pattern: "jwt.verify($T, $K, {..., algorithms: [..., \"none\", ...], ...}, ...)"}]
+      - pattern: "jwt.verify($T, $K, {..., ignoreExpiration: true, ...}, ...)"
+      - patterns: [{pattern: "$REQ.user = jwt.decode(...)"}]
+      - patterns: [{pattern: "$REQ.userId = jwt.decode(...).$F"}]
+  - id: login-secret-in-code
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: The key that signs logins is written in the code. Anyone who sees the code can log in as anyone.
+    metadata: {kind: secret, title: The login key is written in the code}
+    pattern-either:
+      - pattern: "jwt.sign($P, \"...\", ...)"
+      - pattern: "jwt.verify($T, \"...\", ...)"
+      - pattern: "jwt.sign($P, process.env.$E || \"...\", ...)"
+      - pattern: "jwt.verify($T, process.env.$E || \"...\", ...)"
+      - pattern: "session({..., secret: \"...\", ...})"
+  - id: guessable-token
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Math.random can be predicted. Use crypto.randomBytes or crypto.randomUUID for anything secret.
+    metadata: {kind: weak-login, title: A secret code can be guessed}
+    patterns:
+      - pattern-either: [{pattern: "$NAME = <... Math.random() ...>"}, {pattern: "const $NAME = <... Math.random() ...>"}, {pattern: "let $NAME = <... Math.random() ...>"}]
+      - metavariable-regex: {metavariable: $NAME, regex: "(?i).*(token|secret|password|otp|session|reset|apikey).*"}
+  - id: any-site-with-login
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Every website may use this server with the visitor's login.
+    metadata: {kind: weak-login, title: Other websites can act as a logged-in visitor}
+    pattern-either:
+      - pattern: "cors({..., origin: true, credentials: true, ...})"
+      - pattern: "cors({..., credentials: true, origin: true, ...})"
+  - id: certificate-check-off
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: The check that you are talking to the real server is switched off.
+    metadata: {kind: other, title: Secure connections are not checked}
+    pattern-either:
+      - pattern: "{..., rejectUnauthorized: false, ...}"
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+  - id: python-command-injection
+    languages: [python]
+    severity: ERROR
+    message: Text from the request reaches a system command, so a visitor could run their own commands.
+    metadata: {kind: command-injection, title: A visitor can run commands on the server}
+    mode: taint
+    pattern-sources: &python_request
+      - pattern: request.args
+      - pattern: request.form
+      - pattern: request.values
+      - pattern: request.json
+      - pattern: request.get_json(...)
+      - pattern: request.GET
+      - pattern: request.POST
+    pattern-sanitizers: [{pattern: shlex.quote(...)}, {pattern: int(...)}]
+    pattern-sinks: [{pattern: os.system(...)}, {pattern: os.popen(...)}, {pattern: "subprocess.$F(..., shell=True, ...)"}]
+  - id: python-sql-injection
+    languages: [python]
+    severity: ERROR
+    message: Text from the request is glued into a database query, so a visitor could change what it does.
+    metadata: {kind: sql-injection, title: A visitor can change a database query}
+    mode: taint
+    pattern-sources: *python_request
+    pattern-sanitizers: [{pattern: int(...)}]
+    pattern-sinks:
+      - patterns: [{pattern: "$DB.execute($X, ...)"}, {focus-metavariable: $X}]
+  - id: python-request-as-code
+    languages: [python]
+    severity: ERROR
+    message: Text from the request is run as program code or as a page template.
+    metadata: {kind: code-execution, title: A visitor can run code on the server}
+    mode: taint
+    pattern-sources: *python_request
+    pattern-sinks: [{pattern: eval(...)}, {pattern: exec(...)}, {pattern: render_template_string(...)}, {pattern: pickle.loads(...)}]
+  - id: python-debug-mode
+    languages: [python]
+    severity: WARNING
+    message: Debug mode lets anyone who can reach the page run code on the server.
+    metadata: {kind: code-execution, title: Debug mode is on}
+    pattern: "$APP.run(..., debug=True, ...)"

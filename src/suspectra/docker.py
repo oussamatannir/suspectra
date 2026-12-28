@@ -10,7 +10,7 @@ from pathlib import Path
 from suspectra.process import Done, EngineFailure, run
 
 RECIPE = Path(__file__).parent / "box"
-FILES = ("Dockerfile", "guard.py", "requirements.lock")
+FILES = ("Dockerfile", "guard.py", "read_images.py", "requirements.lock")
 PLACES = (
     r"C:\Program Files\Docker\Docker\resources\bin\docker.exe",
     "/usr/local/bin/docker",
