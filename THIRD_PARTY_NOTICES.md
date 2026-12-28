@@ -27,3 +27,8 @@ Installed with Suspectra: [pydantic](https://github.com/pydantic/pydantic) (MIT)
 [Rich](https://github.com/Textualize/rich) (MIT), [Typer](https://github.com/fastapi/typer) (MIT),
 [uv](https://github.com/astral-sh/uv) (MIT or Apache-2.0), and for the agent server the
 [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) (MIT).
+
+## Font
+
+The HTML report contains [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), under the SIL Open
+Font License 1.1. Its licence is in `src/suspectra/data/report-font-OFL.txt`.
