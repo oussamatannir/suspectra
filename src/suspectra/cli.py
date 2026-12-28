@@ -40,12 +40,29 @@ AsJson = Annotated[bool, typer.Option("--json", help="Print the full report as J
 SaveTo = Annotated[Path | None, typer.Option("--output", "-o", help="Also save the JSON report here.")]
 FailOn = Annotated[Limit, typer.Option(help="Smallest severity that gives exit code 1.")]
 Fresh = Annotated[bool, typer.Option("--fresh", help="Ignore saved results and check everything again.")]
+ReportTo = Annotated[Path | None, typer.Option("--report", help="Also save an HTML replay report here.")]
 
 
 def exit_code(report: Report, limit: Severity) -> int:
     if any(f.severity.rank >= limit.rank for f in report.findings):
         return 1
     return 0 if report.complete else 3
+
+
+def _emit(
+    report: Report, as_json: bool, output: Path | None, report_html: Path | None, fail_on: Limit
+) -> None:
+    if output:
+        output.write_text(report.model_dump_json(indent=2), "utf-8")
+    if report_html:
+        from suspectra.report import render
+
+        report_html.write_text(render(report), "utf-8")
+    if as_json:
+        print(report.model_dump_json(indent=2))
+    else:
+        show(report, Console(highlight=False))
+    raise typer.Exit(exit_code(report, Severity(fail_on)))
 
 
 def _run(
@@ -56,8 +73,9 @@ def _run(
     fail_on: Limit,
     fresh: bool,
     read_only: bool = False,
+    report_html: Path | None = None,
 ) -> None:
-    screen, errors = Console(highlight=False), Console(stderr=True, highlight=False)
+    errors = Console(stderr=True, highlight=False)
     try:
         with errors.status("Checking…"):
             cache = Cache(enabled=not fresh)
@@ -71,14 +89,7 @@ def _run(
     except IntakeError as error:
         errors.print(Text(str(error), "bold red"))
         raise typer.Exit(2) from error
-    data = report.model_dump_json(indent=2)
-    if output:
-        output.write_text(data, "utf-8")
-    if as_json:
-        print(data)
-    else:
-        show(report, screen)
-    raise typer.Exit(exit_code(report, Severity(fail_on)))
+    _emit(report, as_json, output, report_html, fail_on)
 
 
 @app.command(epilog=EXIT_CODES)
@@ -88,6 +99,7 @@ def skill(
     output: SaveTo = None,
     fail_on: FailOn = Limit.MEDIUM,
     fresh: Fresh = False,
+    report: ReportTo = None,
     read_only: Annotated[
         bool, typer.Option("--read-only", help="Only read the files; do not run them in the sealed box.")
     ] = False,
@@ -96,7 +108,7 @@ def skill(
 
     The scripts never run directly on this computer. Without Docker they are not run at all.
     """
-    _run("skill", target, as_json, output, fail_on, fresh, read_only)
+    _run("skill", target, as_json, output, fail_on, fresh, read_only, report)
 
 
 @app.command(epilog=EXIT_CODES)
@@ -106,9 +118,10 @@ def scan(
     output: SaveTo = None,
     fail_on: FailOn = Limit.MEDIUM,
     fresh: Fresh = False,
+    report: ReportTo = None,
 ) -> None:
     """Is my own project safe? Looks for risky code, leaked keys, old packages and weak automation."""
-    _run("scan", str(folder), as_json, output, fail_on, fresh)
+    _run("scan", str(folder), as_json, output, fail_on, fresh, report_html=report)
 
 
 @app.command(epilog=EXIT_CODES)
@@ -117,6 +130,7 @@ def spar(
     as_json: AsJson = False,
     output: SaveTo = None,
     fail_on: FailOn = Limit.MEDIUM,
+    report: ReportTo = None,
 ) -> None:
     """Attack a private copy of your own app as fake users, to see which weaknesses are real.
 
@@ -126,21 +140,14 @@ def spar(
     """
     from suspectra.spar import spar as run_spar
 
-    screen, errors = Console(highlight=False), Console(stderr=True, highlight=False)
+    errors = Console(stderr=True, highlight=False)
     try:
         with errors.status("Sparring…"):
-            report = run_spar(folder)
+            done = run_spar(folder)
     except IntakeError as error:
         errors.print(Text(str(error), "bold red"))
         raise typer.Exit(2) from error
-    data = report.model_dump_json(indent=2)
-    if output:
-        output.write_text(data, "utf-8")
-    if as_json:
-        print(data)
-    else:
-        show(report, screen)
-    raise typer.Exit(exit_code(report, Severity(fail_on)))
+    _emit(done, as_json, output, report, fail_on)
 
 
 @app.command()

@@ -7,8 +7,12 @@ license = "Apache-2.0"
 authors = [{ name = "Oussama Tannir" }]
 dependencies = ["pydantic>=2.11", "rich>=14", "typer>=0.16", "uv>=0.9"]
 
+[project.optional-dependencies]
+agent = ["mcp>=2"]  # only needed to run the MCP server for AI agents
+
 [project.scripts]
 suspectra = "suspectra.cli:main"
+suspectra-mcp = "suspectra.mcp_server:main"
 
 [build-system]
 requires = ["hatchling"]
