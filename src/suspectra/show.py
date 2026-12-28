@@ -37,6 +37,8 @@ def _finding(console: Console, finding: Finding) -> None:
         console.print(Text(f"   {finding.message}"))
     if finding.evidence:
         console.print(Text(f"   Found in the file: “{finding.evidence}”", "dim"))
+    if finding.lowered:
+        console.print(Text(f"   Rated lower: {finding.lowered}.", "dim"))
     for number, step in enumerate(finding.steps, 1):
         console.print(Text(f"   {number:>2}. {step}", "dim"))
     if finding.advice:

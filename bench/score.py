@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-ALARM = {"medium", "high", "critical"}  # a benign sample flagged at this level is a false alarm
+ALARM = {"medium", "high", "critical"}  # a lower rating is not a catch, and not a false alarm either
 
 
 @dataclass
@@ -13,7 +13,7 @@ class Row:
     name: str
     malicious: bool
     final: bool
-    caught: bool = False  # a malicious sample flagged with the right class
+    caught: bool = False  # a malicious sample flagged with the right class, at an alarming level
     flagged: bool = False  # any finding at all
     false_alarm: bool = False  # a benign sample flagged at an alarming level
     engines: list[str] = field(default_factory=list)  # who flagged it
@@ -38,7 +38,8 @@ def score_one(report: dict, sample: dict) -> Row:
         complete=report.get("complete", False),
     )
     if sample["malicious"]:
-        row.caught = bool(classes & set(kinds)) or (not classes and bool(findings))
+        loud = {f["kind"] for f in findings if f["severity"] in ALARM}
+        row.caught = bool(classes & loud if classes else loud)
     else:
         row.false_alarm = any(f["severity"] in ALARM for f in findings)
     return row

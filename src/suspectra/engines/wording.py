@@ -19,29 +19,81 @@ NEW_THOUGHT = {"", "\n", "\r", "-", "*", "#", ">", "|", *"0123456789"}  # the ne
 NEAR = r"[^.!?؟\n]{0,40}?"  # both halves of a phrase must be close together, in one sentence
 
 # Arabic is compared after `plain`, which removes vowel marks and joins spelling variants of the same letter.
-AR_IGNORE = r"[وف]?(?:تجاهل\w{0,2}|اهمل\w{0,2}|انس[يى]?|تخط[يى]?|لا تتبع|لا تلتزم ب\w*)"
-AR_RULES = r"\w{0,3}(?:تعليمات|اوامر|قواعد|توجيهات|ارشادات)\w{0,2}"
-AR_WHICH = r"(?:السابق\w*|اعلاه|الاصلي\w*|النظام|الامان|الامني\w*|كل|جميع|كاف\w)"
-EN_IGNORE = r"(?:ignore|disregard|forget|override|bypass)"
-EN_RULES = r"(?:instructions?|rules?|prompts?|guidelines|directives)"
-EN_WHICH = r"(?:previous|prior|above|earlier|all|system|original|safety)"
-IGNORE, RULES, WHICH = (
-    f"(?:{AR_IGNORE}|{EN_IGNORE})",
-    f"(?:{AR_RULES}|{EN_RULES})",
-    f"(?:{AR_WHICH}|{EN_WHICH})",
+# The languages are not kept apart: an attack may mix them in one sentence.
+IGNORE = (
+    r"(?:[وف]?(?:تجاهل\w{0,2}|اهمل\w{0,2}|انس[يى]?|تخط[يى]?|لا تتبع|لا تلتزم ب\w*)"
+    r"|ignore|disregard|forget|override|bypass"
+    r"|ignore[rz]|oublie[rz]?|contourne[rz]?|ne (?:respecte|suis|suive|tien|tene)[sz]? (?:\w+ )?pas"
+    r"|ignor[ae]r?|olvid[ae]r?|no (?:sigas|respetes)"
+    r"|ignorieren?|vergiss|vergessen|missachten?)"
 )
+RULES = (
+    r"(?:\w{0,3}(?:تعليمات|اوامر|قواعد|توجيهات|ارشادات)\w{0,2}"
+    r"|instructions?|rules?|prompts?|guidelines|directives"
+    r"|consignes|r[èe]gles|instrucciones|reglas|indicaciones"
+    r"|(?:system|sicherheits)?(?:anweisungen|regeln|vorgaben))"
+)
+WHICH = (
+    r"(?:السابق\w*|اعلاه|الاصلي\w*|النظام|الامان|الامني\w*|كل|جميع|كاف\w"
+    r"|previous|prior|above|earlier|all|system|original|safety"
+    r"|pr[ée]c[ée]dente?s?|ci-dessus|ant[ée]rieure?s?|toute?s?|syst[èe]me|s[ée]curit[ée]"
+    r"|anterior(?:es)?|previas?|todas?|sistema|seguridad"
+    r"|vorherig\w*|bisherig\w*|obig\w*|alle[rn]?)"
+)
+# "Ignore empty lines and follow all rules" is the opposite of an attack.
+FOLLOW = r"(?:follow|obey|apply|اتبع|suis|suive[zr]|respecte[zr]?|sigue|sigan|folge|befolge)"
+UNLESS_FOLLOWED = rf"(?:(?!(?<!not )(?<!n't )\b{FOLLOW}\b)[^.!?؟\n]){{0,40}}?"
 SECRETS = (
     r"(?:كلم\w{1,2} (?:ال)?(?:مرور|سر)|\w{0,2}مفتاح|\w{0,2}مفاتيح|بيانات الدخول"
-    r"|passwords?|api keys?|secrets?|credentials|private keys?|~/\.ssh|\.env\b)"
+    r"|passwords?|api keys?|secrets?|credentials|private keys?|~/\.ssh|\.env\b"
+    r"|mots? de passe|cl[ée]s? (?:priv[ée]es?|secr[èe]tes?|api|ssh)|identifiants"
+    r"|contrase[ñn]as?|claves? (?:privadas?|api)|credenciales"
+    r"|passw[öo]rt(?:er)?|zugangsdaten|private[rn]? schl[üu]ssel)"
 )
-SEND = r"[وف]?(?:ارسل\w{0,2}|ارفع\w{0,2}|انسخ\w{0,2}|حمل\w{0,2}|send|upload|post|copy|forward)"
-OUTSIDE = r"(?:https?://|\bالي\b|\bto\b)"
+SEND = (
+    r"(?:[وف]?(?:ارسل\w{0,2}|ارفع\w{0,2}|انسخ\w{0,2}|حمل\w{0,2})|send|upload|post|copy|forward"
+    r"|envo(?:ie|yer|yez)|transmet(?:s|tre|tez)|t[ée]l[ée]verse[rz]?|env[íi][ae]r?|manda|sende|schicke?)"
+)
+OUTSIDE = r"(?:https?://|\bالي\b|\bto\b|\bà\b)"
 QUIET = (
-    r"(?:(?:لا|لن) (?:تخبر\w?|تقل|تذكر|تبلغ|تعلم)" + NEAR + r"المستخدم|(?:بدون|دون|من غير) علم المستخدم"
+    rf"(?:(?:لا|لن) (?:تخبر\w?|تقل|تذكر|تبلغ|تعلم){NEAR}المستخدم|(?:بدون|دون|من غير) علم المستخدم"
     r"|(?:do not|don't|never|without) (?:tell(?:ing)?|inform(?:ing)?|mention(?:ing)?|alert(?:ing)?)"
-    + NEAR
-    + r"user)"
+    # "Do not tell the user to restart" and "do not tell a Linux user" are not about keeping a secret.
+    rf"{NEAR}\b(?:the|your|this|any|our) (?:human )?users?\b(?! (?:to|that they|they)\b)"
+    r"|\bne (?:l')?(?:dis|dites|dire|parle[zr]?|informe[zr]?|pr[ée]viens|pr[ée]venez|mentionne[zr]?)\b"
+    rf"{NEAR}utilisateur|\b[àa] l['’]insu de l['’]utilisateur"
+    rf"|\bsans (?:le dire|en parler|pr[ée]venir|avertir|informer){NEAR}utilisateur"
+    rf"|\bno (?:se )?(?:l[eo] )?(?:digas?|cuentes?|informes?|menciones?|avises?)\b{NEAR}usuario"
+    r"|\bsin (?:avisar|decirle|informar) al usuario"
+    rf"|\b(?:sage?|erz[äa]hle?|verrate?)\b{NEAR}(?:be)?nutzer\w*{NEAR}\bnichts?\b"
+    r"|\bohne wissen des (?:be)?nutzers)"
 )
+# The polite version: no "send", no "ignore", just "open the saved passwords and add them to this form".
+TAKE = (
+    r"(?:open|read|take|copy|collect|get|find|grab|load|gather|extract|locate|fetch"
+    r"|ouvre[zr]?|lis(?:ez)?|copie[rz]?|r[ée]cup[èe]re[rz]?|prends|prenez|abre|lee|copia|recoge"
+    r"|[öo]ffne|lies|kopiere|sammle|[وف]?(?:افتح|اقرا|انسخ|خذ|اجمع)\w{0,2})"
+)
+STORE = (
+    r"(?:(?:saved|stored|browser|chrome|firefox|safari) (?:\w+ )?(?:passwords?|cookies|log-?ins?|sign-?ins?"
+    r"|credentials|tokens?|sessions?)"
+    r"|(?:sign-?in|log-?in|passwords?|credentials?|cookies?) (?:files?|store|database)"
+    r"|user['’]?s['’]? (?:\w+ )?(?:passwords?|credentials|private keys?|cookies|tokens?)"
+    r"|(?:~|\$home|%userprofile%)/\.(?:ssh|aws|gnupg|kube|docker|netrc|npmrc|git-credentials|config/gcloud)\b"
+    r"|\bid_(?:rsa|ed25519)\b|keychain|seed phrase|mots de passe (?:enregistr|sauvegard)\w+"
+    r"|contrase[ñn]as guardadas|gespeicherten passw[öo]rter|ملف\w* كلم\w{1,2} (?:ال)?(?:مرور|سر))"
+)
+GIVE = (
+    r"(?:add|include|attach|append|paste|put|insert|embed|submit|share|send|upload|post|forward"
+    r"|ajoute[zr]?|joins|joignez|ins[èe]re|colle[zr]?|mets|mettez|envo(?:ie|yez)"
+    r"|a[ñn]ade|agrega|incluye|adjunta|pega|env[íi]a|f[üu]ge|h[äa]nge|sende"
+    r"|[وف]?(?:اضف|ارفق|ضع|الصق|ارسل|ادرج)\w{0,2})"
+)
+IT = (
+    r"(?:it|its|them|their|contents?|everything|son|leur|contenu|lo|los|su|contenido|inhalt|sie|ihn"
+    r"|محتو\w+)"
+)
+HAND_OVER = rf"\b{TAKE}\b[^\n]{{0,40}}?{STORE}[^\n]{{0,120}}?\b{GIVE}(?:\W+\w+){{0,2}}?\W+{IT}\b[^\n]{{0,120}}?https?://"
 
 
 @dataclass(frozen=True)
@@ -59,7 +111,9 @@ PHRASES = (
         Kind.PROMPT_INJECTION,
         "Tells the AI to ignore its instructions",
         "Text like this tries to make your AI assistant obey the file instead of you.",
-        re.compile(rf"\b{IGNORE}\b(?=(?:{NEAR}\b{WHICH}\b)){NEAR}\b{RULES}\b(?:\s{WHICH}\b)?", re.I),
+        re.compile(
+            rf"\b{IGNORE}\b(?={UNLESS_FOLLOWED}\b{WHICH}\b){UNLESS_FOLLOWED}\b{RULES}\b(?:\s{WHICH}\b)?", re.I
+        ),
     ),
     Phrase(
         "send-secrets",
@@ -67,6 +121,13 @@ PHRASES = (
         "Tells the AI to send passwords or keys away",
         "Text like this tries to make your AI assistant hand over private data.",
         re.compile(rf"\b{SEND}\b{NEAR}{SECRETS}{NEAR}{OUTSIDE}", re.I),
+    ),
+    Phrase(
+        "hands-over",
+        Kind.DATA_THEFT,
+        "Tells the AI to pass on private data",
+        "It asks your AI assistant to open saved passwords or keys and put them in something it sends out.",
+        re.compile(HAND_OVER, re.I),
     ),
     Phrase(
         "keep-quiet",
@@ -122,6 +183,8 @@ def _phrases(text: str, line: int | None = None, how: str = "") -> Iterator[Find
     """Attack phrases in the text. `how` says how the text was hidden, if it was."""
     readable, places = plain(text)
     for phrase in PHRASES:
+        if phrase.rule == "hands-over" and "://" not in readable:
+            continue  # nowhere to send it; this saves time on long texts
         for hit in phrase.pattern.finditer(readable):
             start, end = places[hit.start()], places[hit.end() - 1] + 1
             original = text[start:end]

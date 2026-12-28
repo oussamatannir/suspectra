@@ -17,6 +17,7 @@ from suspectra.merge import merge
 from suspectra.pins import BOX
 from suspectra.process import EngineFailure
 from suspectra.snapshot import Snapshot, take
+from suspectra.weigh import weigh
 
 AT_ONCE = 2  # keeps an ordinary laptop usable during a scan
 
@@ -102,5 +103,5 @@ def scan(
             unread=[*unread, *snapshot.unread],
             notes=[*notes, *snapshot.notes],
             engines=results,
-            findings=merge(f for r in results for f in r.findings),
+            findings=weigh(merge(f for r in results for f in r.findings), snapshot.root),
         )

@@ -16,6 +16,7 @@ def test_a_malicious_sample_is_caught_only_when_the_right_class_is_flagged():
     label = {"name": "x", "malicious": True, "classes": ["credential-access"], "final": False}
     assert score_one(report(finding("credential-access")), label).caught
     assert not score_one(report(finding("network", "low")), label).caught  # wrong class, not caught
+    assert not score_one(report(finding("credential-access", "low")), label).caught  # too quiet to count
     assert score_one(report(finding("credential-access", proof="proven")), label).proven
 
 

@@ -53,6 +53,8 @@ def parse(answer: Any) -> Answer:
                 sources=[Source(engine=pins.SKILLSPECTOR.name, rule=rule, severity=level)],
             )
         )
+    if any(f.sources[0].rule == "AE1" for f in result.findings):
+        result.gaps.append("could only read part of a file that the skill uses")
     completeness = answer.get("analysis_completeness") or {}
     if not completeness.get("is_complete"):
         status = completeness.get("status", "unknown")
@@ -64,7 +66,7 @@ def parse(answer: Any) -> Answer:
 
 class SkillSpector(Engine):
     pin = pins.SKILLSPECTOR
-    revision = 2
+    revision = 3
 
     def check(self, job: Job) -> Answer:
         program = job.program(self.pin)

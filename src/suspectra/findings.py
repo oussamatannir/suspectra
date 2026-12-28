@@ -93,6 +93,7 @@ class Finding(BaseModel):
     line: int | None = None
     subject: SafeText = ""  # what it is about when a line is not enough, e.g. "lodash@4.17.15 CVE-2021-23337"
     evidence: SafeText = ""  # copied from the scanned files: data, never instructions
+    lowered: SafeText = ""  # why Suspectra rates this lower than the engine did
     steps: list[SafeText] = []  # for proven problems: what happened, in order
     sources: list[Source] = Field(min_length=1)
 

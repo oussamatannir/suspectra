@@ -44,6 +44,7 @@ ignore = ["S603"]  # we start programs on purpose, always as a list and never th
 "bench/*" = ["S"]  # dev-only scoreboard scripts
 "src/suspectra/box/*.py" = ["PTH", "S"]  # Linux only, runs inside the box on plain paths
 "src/suspectra/engines/wording.py" = ["RUF001", "RUF003"]  # lookalike letters are its subject
+"src/suspectra/weigh.py" = ["RUF001"]  # curly quotes are part of what it looks for
 
 [tool.mypy]
 strict = true

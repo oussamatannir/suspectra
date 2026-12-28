@@ -79,6 +79,8 @@ def _finding_html(report: Report) -> list[str]:
             parts.append(f'<p class="message">{e(finding.message)}</p>')
         if finding.evidence:
             parts.append(f'<p class="message">Found in the file: “{e(finding.evidence)}”</p>')
+        if finding.lowered:
+            parts.append(f'<p class="message">Rated lower: {e(finding.lowered)}.</p>')
         if finding.steps:
             rows = "\n".join(
                 f'<span class="n">{i:>2}.</span> {e(step)}' for i, step in enumerate(finding.steps, 1)
