@@ -46,6 +46,7 @@ def _join(a: Finding, b: Finding) -> Finding:
             "message": first.message or second.message,
             "advice": first.advice or second.advice,
             "evidence": first.evidence or second.evidence,
+            "steps": first.steps or second.steps,
         }
     )
 

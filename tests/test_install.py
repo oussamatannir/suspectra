@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from suspectra import pins
+from suspectra import install, pins
 from suspectra.install import LOCK, InstallError, State, Toolbox, fetch, this_platform
 
 
@@ -69,7 +69,7 @@ def test_only_https_is_downloaded():
 
 
 def test_every_pin_is_exact():
-    for pin in pins.PINS:
+    for pin in pins.PINS[:-1]:  # the last one is our own box, built on the spot
         assert pin.licence
         assert pin.page.startswith("https://github.com/")
         for _, sha in pin.assets.values():
@@ -84,3 +84,32 @@ def test_skillspector_lock_matches_the_pin_and_has_fingerprints():
     packages = re.split(r"\n(?=\S)", text.strip())
     assert len(packages) > 50
     assert all("==" in p and "--hash=sha256:" in p for p in packages)
+
+
+def test_a_broken_download_goes_on_where_it_stopped(monkeypatch):
+    class Reply:
+        def __init__(self, status, blocks, left=0):
+            self.status, self.blocks, self.length = status, list(blocks), left
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def read1(self, _):
+            block = self.blocks.pop(0) if self.blocks else b""
+            if block is None:
+                raise TimeoutError("timed out")
+            return block
+
+    replies = [Reply(200, [b"ab", None]), Reply(206, [b"cd"], left=2), Reply(206, [b"ef"])]
+    asked = []
+    monkeypatch.setattr(install.time, "sleep", lambda _: None)
+    monkeypatch.setattr(
+        install.urllib.request,
+        "urlopen",
+        lambda request, timeout: asked.append(request.get_header("Range")) or replies.pop(0),
+    )
+    assert fetch("https://example.invalid/x") == b"abcdef"
+    assert asked == [None, "bytes=2-", "bytes=4-"]

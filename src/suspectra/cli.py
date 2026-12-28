@@ -46,11 +46,19 @@ def exit_code(report: Report, limit: Severity) -> int:
     return 0 if report.complete else 3
 
 
-def _run(mode: str, folder: Path, as_json: bool, output: Path | None, fail_on: Limit, fresh: bool) -> None:
+def _run(
+    mode: str,
+    folder: Path,
+    as_json: bool,
+    output: Path | None,
+    fail_on: Limit,
+    fresh: bool,
+    read_only: bool = False,
+) -> None:
     screen, errors = Console(highlight=False), Console(stderr=True, highlight=False)
     try:
         with errors.status("Checking…"):
-            report = runner.scan(folder, mode, cache=Cache(enabled=not fresh))
+            report = runner.scan(folder, mode, cache=Cache(enabled=not fresh), read_only=read_only)
     except IntakeError as error:
         errors.print(Text(str(error), "bold red"))
         raise typer.Exit(2) from error
@@ -71,9 +79,15 @@ def skill(
     output: SaveTo = None,
     fail_on: FailOn = Limit.MEDIUM,
     fresh: Fresh = False,
+    read_only: Annotated[
+        bool, typer.Option("--read-only", help="Only read the files; do not run them in the sealed box.")
+    ] = False,
 ) -> None:
-    """Is this AI skill safe to install? Reads it, without running it."""
-    _run("skill", folder, as_json, output, fail_on, fresh)
+    """Is this AI skill safe to install? Reads it, then runs its scripts in a sealed box with fake passwords.
+
+    The scripts never run directly on this computer. Without Docker they are not run at all.
+    """
+    _run("skill", folder, as_json, output, fail_on, fresh, read_only)
 
 
 @app.command(epilog=EXIT_CODES)
@@ -140,7 +154,7 @@ def doctor(
     if install:
 
         def fetch_one(pin: Pin) -> None:
-            if tools.state(pin) in (State.READY, State.UNSUPPORTED):
+            if tools.state(pin) in (State.READY, State.UNSUPPORTED, State.NO_DOCKER, State.STOPPED):
                 return
             errors.print(Text(f"Installing {pin.name} {pin.version}…"))
             try:

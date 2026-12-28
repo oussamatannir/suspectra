@@ -57,6 +57,8 @@ def test_missing_real_engines_are_not_checked(write):
     report = runner.scan(write({"a.js": "1", "SKILL.md": "hi"}), "skill")
     outside = [e for e in report.engines if e.engine != "Suspectra wording"]  # that one is built in
     assert {e.status for e in outside} == {Status.NOT_CHECKED}
+    box = outside.pop()
+    assert box.reasons == ["needs Docker, which is not installed"]
     assert all("doctor --install" in e.reasons[0] for e in outside)
     assert exit_code(report, Severity.LOW) == 3
 
@@ -131,4 +133,20 @@ def test_doctor_lists_every_engine_with_its_licence():
     assert result.exit_code == 3
     rows = json.loads(result.stdout)
     assert {r["name"] for r in rows} == {p.name for p in pins.PINS}
-    assert all(r["licence"] and r["state"] == "missing" for r in rows)
+    assert all(r["licence"] for r in rows)
+    assert {r["state"] for r in rows[:-1]} == {"missing"}
+    assert rows[-1]["state"] == "needs Docker, which is not installed"
+
+
+def test_reading_only_never_starts_the_box(write, monkeypatch):
+    box = engine(lambda job: Answer())
+    type(box).pin = pins.BOX
+    monkeypatch.setitem(runner.ENGINES, "skill", [engine(lambda job: Answer()), box])
+    folder = str(write({"a.py": "1"}))
+    result = CliRunner().invoke(cli.app, ["skill", folder, "--read-only"])
+    assert result.exit_code == 0
+    assert type(box).calls == 0
+    assert "were not run" in " ".join(result.stdout.split())
+    result = CliRunner().invoke(cli.app, ["skill", folder])
+    assert type(box).calls == 1
+    assert "sealed test run" in " ".join(result.stdout.split())

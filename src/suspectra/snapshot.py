@@ -28,6 +28,7 @@ class IntakeError(Exception):
 class Snapshot:
     root: Path
     mode: str
+    name: str = ""  # the folder's own name
     files: dict[str, str] = field(default_factory=dict)  # relative path -> SHA-256
     unread: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -114,7 +115,7 @@ def take(target: Path, mode: str) -> Iterator[Snapshot]:
         raise IntakeError("That folder does not exist.")
     work = Path(tempfile.mkdtemp(prefix="suspectra-")).resolve()
     try:
-        snapshot = Snapshot(root=work / "files", mode=mode)
+        snapshot = Snapshot(root=work / "files", mode=mode, name=target.resolve().name)
         snapshot.root.mkdir()
         _fill(snapshot, target.resolve())
         if not snapshot.files:

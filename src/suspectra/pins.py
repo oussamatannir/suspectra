@@ -5,6 +5,8 @@ To update an engine: change its version and fingerprints here, run the tests, an
 
 from dataclasses import dataclass, field
 
+from suspectra import __version__
+
 WINDOWS, LINUX, LINUX_ARM, MAC, MAC_ARM = (
     "windows-x64",
     "linux-x64",
@@ -162,4 +164,11 @@ APIIRO = Pin(
     leave_out=("php_obfuscation_declarations.yml",),  # Opengrep 2.2.0 cannot read this one
 )
 
-PINS = (SKILLSPECTOR, OPENGREP, GITLEAKS, OSV, ZIZMOR, APIIRO)
+BOX = Pin(
+    name="Sealed test run",
+    version=__version__,
+    licence="Apache-2.0",
+    page="https://github.com/oussamatannir/suspectra",
+)
+
+PINS = (SKILLSPECTOR, OPENGREP, GITLEAKS, OSV, ZIZMOR, APIIRO, BOX)

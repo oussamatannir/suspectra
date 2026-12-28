@@ -20,7 +20,10 @@ packages = ["src/suspectra"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 timeout = 180
-markers = ["engines: runs the real scanners (needs `suspectra doctor --install` first)"]
+markers = [
+  "engines: runs the real scanners (needs `suspectra doctor --install` first)",
+  "box: runs scripts in the real sealed box (needs Docker and `suspectra doctor --install`)",
+]
 
 [tool.ruff]
 line-length = 110
@@ -32,8 +35,10 @@ ignore = ["S603"]  # we start programs on purpose, always as a list and never th
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "RUF001", "RUF003"]
+"src/suspectra/box/guard.py" = ["PTH", "S"]  # Linux only, runs inside the box on plain paths
 "src/suspectra/engines/wording.py" = ["RUF001", "RUF003"]  # lookalike letters are its subject
 
 [tool.mypy]
 strict = true
 packages = ["suspectra"]
+exclude = ["box/guard\\.py"]  # Linux only: checked on its own with --platform linux

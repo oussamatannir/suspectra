@@ -11,16 +11,19 @@ import sys
 import tarfile
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from collections.abc import Callable
 from enum import StrEnum
+from http.client import HTTPException
 from pathlib import Path, PurePosixPath
 
 import uv
 
-from suspectra import pins
+from suspectra import docker, pins
 from suspectra.pins import Pin
+from suspectra.process import EngineFailure
 
 LOCK = Path(__file__).parent / "data" / "skillspector.lock"
 MAX_DOWNLOAD = 200_000_000
@@ -36,6 +39,8 @@ class State(StrEnum):
     MISSING = "missing"
     CHANGED = "changed since it was installed"
     UNSUPPORTED = "no version for this computer"
+    NO_DOCKER = "needs Docker, which is not installed"
+    STOPPED = "needs Docker, which is not running"
 
 
 def home() -> Path:
@@ -55,17 +60,29 @@ def this_platform() -> str:
 
 
 def fetch(url: str) -> bytes:
+    """Download a file. When the connection breaks, go on from where it stopped."""
     if not url.startswith("https://"):
         raise InstallError("Only https downloads are allowed.")
-    request = urllib.request.Request(url, headers={"User-Agent": "suspectra"})  # noqa: S310
-    try:
-        with urllib.request.urlopen(request, timeout=60) as reply:  # noqa: S310
-            data: bytes = reply.read(MAX_DOWNLOAD + 1)
-    except OSError as error:
-        raise InstallError(f"download failed ({error})") from error
-    if len(data) > MAX_DOWNLOAD:
-        raise InstallError("download is far larger than expected")
-    return data
+    data = bytearray()
+    for wait in (1, 2, 4, 8, 0):
+        headers = {"User-Agent": "suspectra"} | ({"Range": f"bytes={len(data)}-"} if data else {})
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as reply:  # noqa: S310
+                if reply.status != 206:  # the server starts again from the beginning
+                    data.clear()
+                while block := reply.read1(1 << 20):
+                    data += block
+                    if len(data) > MAX_DOWNLOAD:
+                        raise InstallError("download is far larger than expected")
+                if not reply.length:  # bytes that were promised but did not come
+                    return bytes(data)
+                problem = "the connection was closed too early"
+        except (OSError, HTTPException) as error:
+            if isinstance(error, urllib.error.HTTPError) and error.code < 500:
+                raise InstallError(f"download failed ({error})") from error
+            problem = str(error)
+        time.sleep(wait)
+    raise InstallError(f"download failed ({problem})")
 
 
 def _digest(files: dict[str, str]) -> str:
@@ -103,7 +120,22 @@ class Toolbox:
         found = [p for p in self.place(pin).rglob("site-packages") if p.is_dir()]
         return (found[0] if found else self.place(pin)) / "skillspector"
 
+    def _box_state(self) -> State:
+        try:
+            if not docker.running():
+                return State.STOPPED
+            made, record = docker.image(), self._record(pins.BOX)
+        except docker.DockerProblem:
+            return State.NO_DOCKER
+        except EngineFailure:
+            return State.STOPPED
+        if not made or not record.is_file():
+            return State.MISSING
+        return State.READY if record.read_text("utf-8") == made else State.CHANGED
+
     def state(self, pin: Pin) -> State:
+        if pin is pins.BOX:
+            return self._box_state()
         if pin.assets and "any" not in pin.assets and this_platform() not in pin.assets:
             return State.UNSUPPORTED
         record = self._record(pin)
@@ -117,6 +149,12 @@ class Toolbox:
 
     def install(self, pin: Pin) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
+        if pin is pins.BOX:
+            try:
+                self._record(pin).write_text(docker.build(), "utf-8")
+            except EngineFailure as error:
+                raise InstallError(str(error)) from error
+            return
         place = self.place(pin)
         if place.exists():
             shutil.rmtree(place)

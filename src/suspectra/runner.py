@@ -14,6 +14,7 @@ from suspectra.engines.base import Engine, Job
 from suspectra.findings import EngineResult, Finding, Kind, Report, Severity, Source, Status
 from suspectra.install import Toolbox
 from suspectra.merge import merge
+from suspectra.pins import BOX
 from suspectra.process import EngineFailure
 from suspectra.snapshot import Snapshot, take
 
@@ -81,10 +82,12 @@ def scan(
     tools: Toolbox | None = None,
     cache: Cache | None = None,
     engines: Sequence[Engine] | None = None,
+    read_only: bool = False,
 ) -> Report:
     tools, cache = tools or Toolbox(), cache or Cache()
     with take(target, mode) as snapshot, ThreadPoolExecutor(AT_ONCE) as pool:
-        chosen = ENGINES[mode] if engines is None else engines
+        every = ENGINES[mode] if engines is None else engines
+        chosen = [engine for engine in every if not (read_only and engine.pin is BOX)]
         results = list(pool.map(lambda engine: _check(engine, snapshot, tools, cache), chosen))
         if mode == "skill" and (approval := _approval(target, snapshot)):
             results.append(approval)

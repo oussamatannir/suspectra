@@ -63,15 +63,19 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
     process.wait(timeout=10)
 
 
-def run(args: list[str], work: Path, timeout: float) -> Done:
+def run(
+    args: list[str], work: Path, timeout: float, stdin: bytes = b"", extra: dict[str, str] | None = None
+) -> Done:
     """Run inside `work`, an empty folder, so nothing in the scanned files is picked up as settings."""
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+    with tempfile.TemporaryFile() as given, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        given.write(stdin)
+        given.seek(0)
         try:
             process = subprocess.Popen(
                 args,
                 cwd=work,
-                env=environment(work),
-                stdin=subprocess.DEVNULL,
+                env=environment(work) | (extra or {}),
+                stdin=given,
                 stdout=out,
                 stderr=err,
                 start_new_session=os.name != "nt",

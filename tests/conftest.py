@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from suspectra import docker
+
 SHOP = """const express = require('express');const { exec } = require('child_process'); const app = express();
 app.get('/find', (req, res) => {
   db.query("select * from items where name = '" + req.query.name + "'");
@@ -57,13 +59,20 @@ def write(tmp_path: Path) -> Write:
 @pytest.fixture(autouse=True)
 def own_home(tmp_path: Path, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """Unit tests never touch the real engines or saved results."""
-    if not request.node.get_closest_marker("engines"):
-        monkeypatch.setenv("SUSPECTRA_HOME", str(tmp_path / "home"))
+    if request.node.get_closest_marker("engines") or request.node.get_closest_marker("box"):
+        return
+    monkeypatch.setenv("SUSPECTRA_HOME", str(tmp_path / "home"))
+
+    def no_docker() -> str:
+        raise docker.DockerProblem("needs Docker, which is not installed")
+
+    monkeypatch.setattr(docker, "program", no_docker)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     if config.getoption("-m") or os.environ.get("SUSPECTRA_TEST_ENGINES"):
         return
     for item in items:
-        if item.get_closest_marker("engines"):
-            item.add_marker(pytest.mark.skip(reason="run with: pytest -m engines"))
+        for marker in ("engines", "box"):
+            if item.get_closest_marker(marker):
+                item.add_marker(pytest.mark.skip(reason=f"run with: pytest -m {marker}"))

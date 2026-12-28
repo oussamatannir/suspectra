@@ -28,6 +28,8 @@ class Job:
     def require(self, pin: Pin) -> Path:
         state = self.tools.state(pin)
         if state is not State.READY:
+            if state in (State.NO_DOCKER, State.STOPPED):
+                raise EngineFailure(state)
             raise EngineFailure(f"{pin.name} is {state}; run: suspectra doctor --install")
         return self.tools.place(pin)
 

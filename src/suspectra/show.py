@@ -5,6 +5,7 @@ from rich.table import Table
 from rich.text import Text
 
 from suspectra.findings import Finding, Report, Severity, Status
+from suspectra.pins import BOX
 
 COLOURS = {
     Severity.CRITICAL: "bold white on red",
@@ -36,6 +37,8 @@ def _finding(console: Console, finding: Finding) -> None:
         console.print(Text(f"   {finding.message}"))
     if finding.evidence:
         console.print(Text(f"   Found in the file: “{finding.evidence}”", "dim"))
+    for number, step in enumerate(finding.steps, 1):
+        console.print(Text(f"   {number:>2}. {step}", "dim"))
     if finding.advice:
         console.print(Text(f"   What to do: {finding.advice}"))
     console.print(Text(f"   {finding.proof.capitalize()} by {engines}", "dim"))
@@ -51,9 +54,12 @@ def verdict(report: Report) -> Text:
     if not report.complete:
         return Text("Not fully checked. Nothing was found in the parts that were.", "bold yellow")
     if report.mode == "skill":
-        return Text(
-            "Nothing suspicious found by reading the files. They were not run, so this is not proof.", "bold"
-        )
+        box = next((e for e in report.engines if e.engine == BOX.name), None)
+        if box and box.status is Status.CHECKED:
+            seen = "Nothing suspicious found in the files or in the sealed test run."
+            return Text(f"{seen} A script can behave differently elsewhere, so this is not proof.", "bold")
+        why = "It has nothing to run." if box else "Its scripts were not run, so this is not proof."
+        return Text(f"Nothing suspicious found by reading the files. {why}", "bold")
     return Text("No known problems found. A scan cannot prove that there are none.", "bold")
 
 
