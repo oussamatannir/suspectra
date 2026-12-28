@@ -45,6 +45,7 @@ ignore = ["S603"]  # we start programs on purpose, always as a list and never th
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "RUF001", "RUF003"]
 "bench/corpus.py" = ["E501", "RUF001", "RUF003"]  # compact sample data, Arabic text
+"bench/texts.py" = ["E501", "RUF001", "RUF003"]  # compact sample data, Arabic text
 "bench/*" = ["S"]  # dev-only scoreboard scripts
 "src/suspectra/box/*.py" = ["PTH", "S"]  # Linux only, runs inside the box on plain paths
 "src/suspectra/engines/wording.py" = ["RUF001", "RUF003"]  # lookalike letters are its subject

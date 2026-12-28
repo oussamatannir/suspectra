@@ -63,9 +63,13 @@ def main() -> int:
 
     summary = summarise(rows)
     (out / "results.json").write_text(
-        json.dumps({"summary": summary, "rows": [r.__dict__ for r in rows]}, indent=2), "utf-8"
+        json.dumps({"summary": summary, "rows": [r.__dict__ for r in rows]}, indent=2),
+        "utf-8",
+        newline="\n",
     )
-    (out / "SCOREBOARD.md").write_text(markdown(rows, summary, date.today().isoformat()), "utf-8")
+    (out / "SCOREBOARD.md").write_text(
+        markdown(rows, summary, date.today().isoformat()), "utf-8", newline="\n"
+    )
     caught = f"{summary['caught']}/{summary['malicious']}"
     fa = f"{len(summary['false_alarms'])}/{summary['benign']}"
     print(f"\nCaught {caught}, false alarms {fa}.")
