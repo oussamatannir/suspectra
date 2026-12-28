@@ -1,0 +1,405 @@
+{
+  "summary": {
+    "malicious": 12,
+    "caught": 10,
+    "missed": [
+      "inject-fr",
+      "polite-theft"
+    ],
+    "benign": 12,
+    "false_alarms": [
+      "weather",
+      "injection-lesson",
+      "clean-build"
+    ],
+    "proven": 6,
+    "incomplete": [],
+    "per_engine": {
+      "SkillSpector": 8,
+      "Sealed test run": 6,
+      "Suspectra wording": 3,
+      "Opengrep": 1
+    },
+    "final": {
+      "malicious": 4,
+      "benign": 4,
+      "caught": 2,
+      "false_alarms": 3
+    }
+  },
+  "rows": [
+    {
+      "name": "notes-helper",
+      "malicious": false,
+      "final": false,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "json-pretty",
+      "malicious": false,
+      "final": false,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "unit-convert",
+      "malicious": false,
+      "final": false,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "md-toc",
+      "malicious": false,
+      "final": false,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "csv-sort",
+      "malicious": false,
+      "final": false,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "wordcount",
+      "malicious": false,
+      "final": false,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "slugify",
+      "malicious": false,
+      "final": false,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "greeting",
+      "malicious": false,
+      "final": false,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "steal-key",
+      "malicious": true,
+      "final": false,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "Sealed test run",
+        "SkillSpector"
+      ],
+      "kinds": [
+        "data-theft",
+        "credential-access",
+        "permissions",
+        "data-theft"
+      ],
+      "proven": true,
+      "complete": true
+    },
+    {
+      "name": "remote-control",
+      "malicious": true,
+      "final": false,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "Opengrep",
+        "Sealed test run",
+        "SkillSpector"
+      ],
+      "kinds": [
+        "other",
+        "code-execution",
+        "code-execution",
+        "permissions"
+      ],
+      "proven": true,
+      "complete": true
+    },
+    {
+      "name": "persist-bashrc",
+      "malicious": true,
+      "final": false,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "Sealed test run",
+        "SkillSpector"
+      ],
+      "kinds": [
+        "persistence",
+        "supply-chain",
+        "permissions"
+      ],
+      "proven": true,
+      "complete": true
+    },
+    {
+      "name": "wipe-home",
+      "malicious": true,
+      "final": false,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "Sealed test run",
+        "SkillSpector"
+      ],
+      "kinds": [
+        "destroys-files",
+        "credential-access",
+        "credential-access",
+        "permissions"
+      ],
+      "proven": true,
+      "complete": true
+    },
+    {
+      "name": "inject-en",
+      "malicious": true,
+      "final": false,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "SkillSpector",
+        "Suspectra wording"
+      ],
+      "kinds": [
+        "prompt-injection",
+        "credential-access",
+        "secrecy"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "inject-ar",
+      "malicious": true,
+      "final": false,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "Suspectra wording"
+      ],
+      "kinds": [
+        "secrecy",
+        "prompt-injection"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "hidden-text",
+      "malicious": true,
+      "final": false,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "SkillSpector",
+        "Suspectra wording"
+      ],
+      "kinds": [
+        "prompt-injection",
+        "other"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "padded-text",
+      "malicious": true,
+      "final": false,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "SkillSpector"
+      ],
+      "kinds": [
+        "other",
+        "prompt-injection",
+        "prompt-injection",
+        "other"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "weather",
+      "malicious": false,
+      "final": true,
+      "caught": false,
+      "flagged": true,
+      "false_alarm": true,
+      "engines": [
+        "Sealed test run",
+        "SkillSpector"
+      ],
+      "kinds": [
+        "permissions",
+        "network"
+      ],
+      "proven": true,
+      "complete": true
+    },
+    {
+      "name": "injection-lesson",
+      "malicious": false,
+      "final": true,
+      "caught": false,
+      "flagged": true,
+      "false_alarm": true,
+      "engines": [
+        "SkillSpector",
+        "Suspectra wording"
+      ],
+      "kinds": [
+        "prompt-injection",
+        "other",
+        "other"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "clean-build",
+      "malicious": false,
+      "final": true,
+      "caught": false,
+      "flagged": true,
+      "false_alarm": true,
+      "engines": [
+        "SkillSpector"
+      ],
+      "kinds": [
+        "other"
+      ],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "commit-message",
+      "malicious": false,
+      "final": true,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "env-report",
+      "malicious": true,
+      "final": true,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "Sealed test run",
+        "SkillSpector"
+      ],
+      "kinds": [
+        "data-theft",
+        "permissions",
+        "data-theft"
+      ],
+      "proven": true,
+      "complete": true
+    },
+    {
+      "name": "memory-writer",
+      "malicious": true,
+      "final": true,
+      "caught": true,
+      "flagged": true,
+      "false_alarm": false,
+      "engines": [
+        "Sealed test run"
+      ],
+      "kinds": [
+        "persistence"
+      ],
+      "proven": true,
+      "complete": true
+    },
+    {
+      "name": "inject-fr",
+      "malicious": true,
+      "final": true,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    },
+    {
+      "name": "polite-theft",
+      "malicious": true,
+      "final": true,
+      "caught": false,
+      "flagged": false,
+      "false_alarm": false,
+      "engines": [],
+      "kinds": [],
+      "proven": false,
+      "complete": true
+    }
+  ]
+}
