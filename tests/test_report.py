@@ -49,3 +49,12 @@ def test_a_clean_report_renders_a_verdict_and_the_engines():
     assert "Sparring" in html
     assert "checked" in html
     assert "No findings to replay" in html
+
+
+def test_the_worst_finding_comes_first():
+    ranks = [Severity.LOW, Severity.CRITICAL, Severity.MEDIUM, Severity.HIGH]
+    findings = [a_finding().model_copy(update={"severity": s, "title": f"is {s.value}"}) for s in ranks]
+    report = a_report(findings)
+    places = [render(report).index(f"is {s}") for s in ("critical", "high", "medium", "low")]
+    assert places == sorted(places)
+    assert [f.severity.value for f in report.worst_first] == ["critical", "high", "medium", "low"]

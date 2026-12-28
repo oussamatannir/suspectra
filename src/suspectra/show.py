@@ -103,7 +103,7 @@ def show(report: Report, console: Console) -> None:
             console.print(Text(f"{label}: {line}", "yellow" if label == "Not read" else "dim"))
         if len(lines) > 10:
             console.print(Text(f"{label}: and {len(lines) - 10} more", "dim"))
-    for finding in report.findings:
+    for finding in report.worst_first:
         _finding(console, finding)
     console.print()
     console.print(verdict(report))

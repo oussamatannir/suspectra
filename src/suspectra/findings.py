@@ -137,6 +137,11 @@ class Report(BaseModel):
         """Everything above a small note."""
         return [f for f in self.findings if f.severity.rank >= Severity.MEDIUM.rank]
 
+    @property
+    def worst_first(self) -> list[Finding]:
+        """The order people read them in. Findings that are equally bad keep the order they had."""
+        return sorted(self.findings, key=lambda f: -f.severity.rank)
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def complete(self) -> bool:

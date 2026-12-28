@@ -10,10 +10,9 @@ from __future__ import annotations
 import html
 from datetime import date
 
-from suspectra.findings import Report, Severity
+from suspectra.findings import Report
 from suspectra.show import verdict
 
-SEVERITY_ORDER = {s: i for i, s in enumerate(reversed(list(Severity)))}
 STYLE = """
 :root { color-scheme: light; }
 * { box-sizing: border-box; }
@@ -67,7 +66,7 @@ def _band(report: Report) -> str:
 
 def _finding_html(report: Report) -> list[str]:
     out: list[str] = []
-    for finding in sorted(report.findings, key=lambda f: (-SEVERITY_ORDER[f.severity], f.path)):
+    for finding in report.worst_first:
         sev = finding.severity.value
         engines = ", ".join(sorted({s.engine for s in finding.sources}))
         where = finding.path + (f":{finding.line}" if finding.line else "")
