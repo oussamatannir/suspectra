@@ -1,0 +1,86 @@
+import hashlib
+import io
+import re
+import zipfile
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from suspectra import pins
+from suspectra.install import LOCK, InstallError, State, Toolbox, fetch, this_platform
+
+
+def pinned(data: bytes, asset: str = "tool.bin"):
+    sha = hashlib.sha256(data).hexdigest()
+    return replace(pins.GITLEAKS, name="Tool", program="tool", assets={this_platform(): (asset, sha)})
+
+
+def test_right_file_is_installed_and_later_changes_are_noticed(tmp_path):
+    pin, tools = pinned(b"good"), Toolbox(tmp_path, lambda url: b"good")
+    assert tools.state(pin) is State.MISSING
+    tools.install(pin)
+    assert tools.state(pin) is State.READY
+    assert (tmp_path / "engines" / f"tool-{pin.version}.json").is_file()
+    tools.program(pin).write_bytes(b"evil")
+    assert tools.state(pin) is State.CHANGED
+    tools.install(pin)
+    assert tools.state(pin) is State.READY
+    (tools.place(pin) / "extra.dll").write_bytes(b"added")
+    assert tools.state(pin) is State.CHANGED
+
+
+def test_wrong_file_is_refused_and_nothing_is_left_behind(tmp_path):
+    pin, tools = pinned(b"good"), Toolbox(tmp_path, lambda url: b"evil")
+    with pytest.raises(InstallError, match="wrong fingerprint"):
+        tools.install(pin)
+    assert tools.state(pin) is State.MISSING
+    assert not tools.program(pin).exists()
+
+
+def test_a_briefly_locked_folder_is_tried_again(tmp_path, monkeypatch):
+    real, tries = Path.replace, []
+
+    def locked_twice(self, target):
+        tries.append(target)
+        if len(tries) < 3:
+            raise PermissionError
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "replace", locked_twice)
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    pin, tools = pinned(b"good"), Toolbox(tmp_path, lambda url: b"good")
+    tools.install(pin)
+    assert tools.state(pin) is State.READY
+
+
+def test_archive_without_the_program_is_refused(tmp_path):
+    box = io.BytesIO()
+    with zipfile.ZipFile(box, "w") as archive:
+        archive.writestr("readme.txt", "hi")
+    tools = Toolbox(tmp_path, lambda url: box.getvalue())
+    with pytest.raises(InstallError, match="expected program"):
+        tools.install(pinned(box.getvalue(), "tool.zip"))
+
+
+def test_only_https_is_downloaded():
+    with pytest.raises(InstallError, match="https"):
+        fetch("http://example.invalid/x")
+
+
+def test_every_pin_is_exact():
+    for pin in pins.PINS:
+        assert pin.licence
+        assert pin.page.startswith("https://github.com/")
+        for _, sha in pin.assets.values():
+            assert re.fullmatch(r"[0-9a-f]{64}", sha), pin.name
+        assert pin.assets or pin is pins.SKILLSPECTOR
+        assert not pin.url or pin.url.startswith("https://")
+
+
+def test_skillspector_lock_matches_the_pin_and_has_fingerprints():
+    text = LOCK.read_text("utf-8")
+    assert f"skillspector=={pins.SKILLSPECTOR.version}" in text
+    packages = re.split(r"\n(?=\S)", text.strip())
+    assert len(packages) > 50
+    assert all("==" in p and "--hash=sha256:" in p for p in packages)

@@ -1,0 +1,210 @@
+"""Download the pinned engines, refuse any that is not the exact file we expect, and check before use."""
+
+import hashlib
+import io
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+import zipfile
+from collections.abc import Callable
+from enum import StrEnum
+from pathlib import Path, PurePosixPath
+
+import uv
+
+from suspectra import pins
+from suspectra.pins import Pin
+
+LOCK = Path(__file__).parent / "data" / "skillspector.lock"
+MAX_DOWNLOAD = 200_000_000
+Fetch = Callable[[str], bytes]
+
+
+class InstallError(Exception):
+    pass
+
+
+class State(StrEnum):
+    READY = "ready"
+    MISSING = "missing"
+    CHANGED = "changed since it was installed"
+    UNSUPPORTED = "no version for this computer"
+
+
+def home() -> Path:
+    if chosen := os.environ.get("SUSPECTRA_HOME"):
+        return Path(chosen).resolve()
+    if os.name == "nt":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "suspectra"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "suspectra"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "suspectra"
+
+
+def this_platform() -> str:
+    system = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+    arm = platform.machine().lower() in {"arm64", "aarch64"}
+    return f"{system}-{'arm64' if arm and system != 'windows' else 'x64'}"
+
+
+def fetch(url: str) -> bytes:
+    if not url.startswith("https://"):
+        raise InstallError("Only https downloads are allowed.")
+    request = urllib.request.Request(url, headers={"User-Agent": "suspectra"})  # noqa: S310
+    try:
+        with urllib.request.urlopen(request, timeout=60) as reply:  # noqa: S310
+            data: bytes = reply.read(MAX_DOWNLOAD + 1)
+    except OSError as error:
+        raise InstallError(f"download failed ({error})") from error
+    if len(data) > MAX_DOWNLOAD:
+        raise InstallError("download is far larger than expected")
+    return data
+
+
+def _digest(files: dict[str, str]) -> str:
+    return hashlib.sha256("".join(f"{p}\0{s}\n" for p, s in sorted(files.items())).encode()).hexdigest()
+
+
+def _hash_folder(folder: Path) -> dict[str, str]:
+    skip = "__pycache__"
+    files = (p for p in folder.rglob("*") if p.is_file() and skip not in p.parts)
+    return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+
+
+class Toolbox:
+    def __init__(self, folder: Path | None = None, get: Fetch = fetch) -> None:
+        self.folder = (folder or home()) / "engines"
+        self.get = get
+
+    def place(self, pin: Pin) -> Path:
+        return self.folder / f"{pin.name.lower().replace(' ', '-')}-{pin.version}"
+
+    def _record(self, pin: Pin) -> Path:
+        """The fingerprints of the files as they were installed."""
+        return self.folder / f"{self.place(pin).name}.json"
+
+    def program(self, pin: Pin) -> Path:
+        suffix = ".exe" if os.name == "nt" else ""
+        if pin is pins.SKILLSPECTOR:
+            return self.place(pin) / ("Scripts" if os.name == "nt" else "bin") / (pin.program + suffix)
+        return self.place(pin) / (pin.program + suffix)
+
+    def _checked_part(self, pin: Pin) -> Path:
+        """The files whose fingerprints are compared before each use."""
+        if pin is not pins.SKILLSPECTOR:
+            return self.place(pin)
+        found = [p for p in self.place(pin).rglob("site-packages") if p.is_dir()]
+        return (found[0] if found else self.place(pin)) / "skillspector"
+
+    def state(self, pin: Pin) -> State:
+        if pin.assets and "any" not in pin.assets and this_platform() not in pin.assets:
+            return State.UNSUPPORTED
+        record = self._record(pin)
+        if not record.is_file() or not self.place(pin).is_dir():
+            return State.MISSING
+        try:
+            same = json.loads(record.read_text("utf-8")) == _hash_folder(self._checked_part(pin))
+        except (OSError, ValueError):
+            return State.CHANGED
+        return State.READY if same else State.CHANGED
+
+    def install(self, pin: Pin) -> None:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        place = self.place(pin)
+        if place.exists():
+            shutil.rmtree(place)
+        if pin is pins.SKILLSPECTOR:
+            self._install_skillspector(place)
+        else:
+            self._install_files(pin, place)
+        record = json.dumps(_hash_folder(self._checked_part(pin)))
+        self._record(pin).write_text(record, "utf-8")
+
+    def _install_files(self, pin: Pin, place: Path) -> None:
+        wanted = pin.assets.get("any") or pin.assets.get(this_platform())
+        if not wanted:
+            raise InstallError("there is no version for this computer")
+        asset, sha = wanted
+        data = self.get(pin.url.replace("{asset}", asset))
+        with tempfile.TemporaryDirectory(dir=self.folder) as temp:
+            unpacked = Path(temp) / "unpacked"
+            unpacked.mkdir()
+            if pin is pins.APIIRO:
+                files = _rules(data, pin.leave_out)
+                got = _digest({name: hashlib.sha256(body).hexdigest() for name, body in files.items()})
+                self._compare(sha, got)
+                for name, body in files.items():
+                    (unpacked / name).parent.mkdir(parents=True, exist_ok=True)
+                    (unpacked / name).write_bytes(body)
+            else:
+                self._compare(sha, hashlib.sha256(data).hexdigest())
+                _unpack(asset, data, unpacked, self.program(pin).name)
+            _move(unpacked, place)
+
+    @staticmethod
+    def _compare(wanted: str, got: str) -> None:
+        if wanted != got:
+            raise InstallError(f"wrong fingerprint, refused (expected {wanted[:12]}…, got {got[:12]}…)")
+
+    def _install_skillspector(self, place: Path) -> None:
+        tool = uv.find_uv_bin()
+        python = place / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        options = ["--require-hashes", "--no-build", "--no-deps", "--no-config", "--link-mode=copy"]
+        for step in (
+            [tool, "venv", "--no-config", "--python", sys.executable, str(place)],
+            [tool, "pip", "install", *options, "--python", str(python), "-r", str(LOCK)],
+        ):
+            done = subprocess.run(step, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if done.returncode:
+                shutil.rmtree(place, ignore_errors=True)
+                raise InstallError((done.stderr.strip().splitlines() or ["uv failed"])[-1][:300])
+
+
+def _move(source: Path, place: Path) -> None:
+    """Put the finished folder in place. Antivirus programs can hold new files briefly, so retry."""
+    for wait in (0.5, 1, 2, 4, 0):
+        try:
+            if place.exists():  # a second install running at the same time got here first
+                shutil.rmtree(place)
+            source.replace(place)
+            return
+        except PermissionError:
+            if not wait:
+                raise
+            time.sleep(wait)
+
+
+def _rules(data: bytes, leave_out: tuple[str, ...]) -> dict[str, bytes]:
+    files: dict[str, bytes] = {}
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        for member in archive:
+            path = PurePosixPath(*PurePosixPath(member.name).parts[1:])  # drop GitHub's top folder
+            wanted = (
+                path.suffix == ".yml" and not path.name.endswith(".test.yml") and path.name not in leave_out
+            )
+            if not member.isfile() or ".." in path.parts or not (wanted or path.name == "LICENSE"):
+                continue
+            if (reader := archive.extractfile(member)) is not None:
+                files[path.as_posix()] = reader.read()
+    return files
+
+
+def _unpack(asset: str, data: bytes, place: Path, program: str) -> None:
+    if asset.endswith(".zip"):
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            archive.extractall(place)  # noqa: S202 - the fingerprint was checked first
+    elif asset.endswith(".tar.gz"):
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            archive.extractall(place, filter="data")
+    else:
+        (place / program).write_bytes(data)
+    if not (place / program).is_file():
+        raise InstallError("the download does not contain the expected program")
+    (place / program).chmod(0o755)

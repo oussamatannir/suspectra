@@ -1,0 +1,70 @@
+"""Run the engines side by side and put their answers into one report."""
+
+import tempfile
+import time
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from suspectra import __version__
+from suspectra.cache import Cache
+from suspectra.engines import ENGINES
+from suspectra.engines.base import Engine, Job
+from suspectra.findings import EngineResult, Report, Status
+from suspectra.install import Toolbox
+from suspectra.merge import merge
+from suspectra.process import EngineFailure
+from suspectra.snapshot import Snapshot, take
+
+AT_ONCE = 2  # keeps an ordinary laptop usable during a scan
+
+
+def _check(engine: Engine, snapshot: Snapshot, tools: Toolbox, cache: Cache) -> EngineResult:
+    """Every way an engine can go wrong ends as "not checked". It must never look like a clean result."""
+    start = time.monotonic()
+
+    def result(status: Status, *reasons: str) -> EngineResult:
+        spent = round(time.monotonic() - start, 1)
+        name, version = engine.pin.name, engine.pin.version
+        return EngineResult(engine=name, version=version, status=status, reasons=list(reasons), seconds=spent)
+
+    try:
+        if reason := engine.not_needed(snapshot):
+            return result(Status.NOT_NEEDED, reason)
+        with tempfile.TemporaryDirectory(dir=snapshot.root.parent, ignore_cleanup_errors=True) as work:
+            job = Job(snapshot, Path(work), tools)
+            if saved := cache.get(engine, job):
+                return saved
+            answer = engine.check(job)
+            done = result(Status.PARTLY if answer.gaps else Status.CHECKED, *answer.gaps)
+            done.findings = answer.findings
+            cache.put(engine, job, done)
+            return done
+    except EngineFailure as failure:
+        return result(Status.NOT_CHECKED, str(failure))
+    except Exception as error:  # an engine's surprise must not end the whole scan
+        return result(Status.NOT_CHECKED, f"gave an unexpected answer ({type(error).__name__})")
+
+
+def scan(
+    target: Path,
+    mode: str,
+    tools: Toolbox | None = None,
+    cache: Cache | None = None,
+    engines: Sequence[Engine] | None = None,
+) -> Report:
+    tools, cache = tools or Toolbox(), cache or Cache()
+    with take(target, mode) as snapshot, ThreadPoolExecutor(AT_ONCE) as pool:
+        chosen = ENGINES[mode] if engines is None else engines
+        results = list(pool.map(lambda engine: _check(engine, snapshot, tools, cache), chosen))
+        return Report(
+            version=__version__,
+            mode=mode,
+            target=target.resolve().name,
+            fingerprint=snapshot.fingerprint,
+            files=len(snapshot.files),
+            unread=snapshot.unread,
+            notes=snapshot.notes,
+            engines=results,
+            findings=merge(f for r in results for f in r.findings),
+        )

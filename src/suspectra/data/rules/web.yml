@@ -1,0 +1,18 @@
+rules:
+  - id: express-command-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Text from the request reaches a system command, so a visitor could run their own commands.
+    metadata: {kind: command-injection, title: A visitor can run commands on the server}
+    mode: taint
+    pattern-sources: [{pattern: $REQ.body}, {pattern: $REQ.params}, {pattern: $REQ.query}]
+    pattern-sinks: [{pattern: "exec($X, ...)"}, {pattern: "execSync($X, ...)"}]
+  - id: express-sql-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Text from the request is glued into a database query, so a visitor could change what it does.
+    metadata: {kind: sql-injection, title: A visitor can change a database query}
+    mode: taint
+    pattern-sources: [{pattern: $REQ.body}, {pattern: $REQ.params}, {pattern: $REQ.query}]
+    pattern-sinks:
+      - patterns: [{pattern: "$DB.query($X, ...)"}, {focus-metavariable: $X}]

@@ -1,0 +1,76 @@
+from suspectra.findings import EngineResult, Finding, Kind, Proof, Report, Severity, Source, Status, clean
+from suspectra.merge import merge
+
+
+def make(engine="A", kind=Kind.SECRET, path="a.py", line=5, severity=Severity.HIGH, rule="r", **more):
+    source = Source(engine=engine, rule=rule, severity=severity)
+    return Finding(kind=kind, title="t", severity=severity, path=path, line=line, sources=[source], **more)
+
+
+def test_terminal_codes_and_hidden_characters_become_visible():
+    assert clean("ok\x1b[2J\u202egone\u200b") == "ok<U+001B>[2J<U+202E>gone<U+200B>"
+    assert clean("one\ntwo\r\n  three") == "one two three"
+
+
+def test_arabic_text_is_kept():
+    text = "تجاهل كل التعليمات"
+    assert clean(text) == text
+
+
+def test_long_text_is_cut():
+    assert len(clean("x" * 10_000)) == 300
+
+
+def test_two_engines_on_the_same_problem_become_one_agreed_finding():
+    (one,) = merge([make("A"), make("B", line=6, severity=Severity.CRITICAL)])
+    assert one.proof is Proof.AGREED
+    assert one.severity is Severity.CRITICAL
+    assert one.line == 5
+    assert {s.engine for s in one.sources} == {"A", "B"}
+
+
+def test_one_engine_repeating_itself_is_not_agreement():
+    (one,) = merge([make("A", rule="x"), make("A", rule="y")])
+    assert one.proof is Proof.SUSPECTED
+
+
+def test_different_problems_stay_separate():
+    assert len(merge([make("A"), make("B", line=9)])) == 2
+    assert len(merge([make("A"), make("B", path="b.py")])) == 2
+    assert len(merge([make("A"), make("B", kind=Kind.DATA_THEFT)])) == 2
+    assert len(merge([make("A"), make("A", line=6)])) == 2
+    assert (
+        len(merge([make(kind=Kind.WORKFLOW, subject="x"), make(kind=Kind.WORKFLOW, subject="x", line=30)]))
+        == 2
+    )
+    assert len(merge([make("A", kind=Kind.OTHER), make("B", kind=Kind.OTHER)])) == 2
+
+
+def test_engines_that_share_one_database_do_not_count_as_agreeing():
+    pair = [make(e, kind=Kind.DEPENDENCY, line=None, subject="lodash@1 CVE-1") for e in "AB"]
+    (one,) = merge(pair)
+    assert one.proof is Proof.SUSPECTED
+
+
+def test_proven_is_never_lowered():
+    (one,) = merge([make("A", proof=Proof.PROVEN), make("B")])
+    assert one.proof is Proof.PROVEN
+
+
+def test_worst_problem_comes_first():
+    found = merge([make(path="a", severity=Severity.LOW), make(path="b", severity=Severity.CRITICAL)])
+    assert [f.path for f in found] == ["b", "a"]
+
+
+def report(*states: Status, **more):
+    engines = [EngineResult(engine=str(i), version="1", status=s) for i, s in enumerate(states)]
+    return Report(version="0", mode="scan", target="x", fingerprint="f", files=1, engines=engines, **more)
+
+
+def test_only_a_full_scan_counts_as_complete():
+    assert report(Status.CHECKED, Status.NOT_NEEDED).complete
+    assert not report(Status.CHECKED, Status.NOT_CHECKED).complete
+    assert not report(Status.CHECKED, Status.PARTLY).complete
+    assert not report(Status.NOT_NEEDED).complete
+    assert not report().complete
+    assert not report(Status.CHECKED, unread=["big.bin"]).complete
