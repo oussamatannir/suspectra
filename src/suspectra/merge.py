@@ -7,6 +7,10 @@ from suspectra.findings import Finding, Kind, Proof
 NEARBY = 1  # engines often disagree by one line about where the same problem starts
 
 
+def _rules(finding: Finding) -> set[tuple[str, str]]:
+    return {(s.engine, s.rule) for s in finding.sources}
+
+
 def _same(a: Finding, b: Finding) -> bool:
     if a.kind is not b.kind or a.path != b.path or a.kind is Kind.OTHER:
         return False
@@ -14,8 +18,10 @@ def _same(a: Finding, b: Finding) -> bool:
         return a.subject == b.subject and a.line == b.line
     if a.line is None or b.line is None:
         return False
-    same_engine = {s.engine for s in a.sources} & {s.engine for s in b.sources}
-    return abs(a.line - b.line) <= (0 if same_engine else NEARBY)
+    if {s.engine for s in a.sources} & {s.engine for s in b.sources}:
+        # One engine giving two different reasons means two problems, even on one line.
+        return a.line == b.line and bool(_rules(a) & _rules(b))
+    return abs(a.line - b.line) <= NEARBY
 
 
 def _proof(finding: Finding) -> Proof:

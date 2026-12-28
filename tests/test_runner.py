@@ -55,8 +55,9 @@ def test_a_broken_engine_is_not_checked_and_never_clean(write, act, reason):
 
 def test_missing_real_engines_are_not_checked(write):
     report = runner.scan(write({"a.js": "1", "SKILL.md": "hi"}), "skill")
-    assert {e.status for e in report.engines} == {Status.NOT_CHECKED}
-    assert all("doctor --install" in e.reasons[0] for e in report.engines)
+    outside = [e for e in report.engines if e.engine != "Suspectra wording"]  # that one is built in
+    assert {e.status for e in outside} == {Status.NOT_CHECKED}
+    assert all("doctor --install" in e.reasons[0] for e in outside)
     assert exit_code(report, Severity.LOW) == 3
 
 

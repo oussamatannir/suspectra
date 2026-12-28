@@ -52,6 +52,7 @@ class Kind(StrEnum):
     PROMPT_INJECTION = "prompt-injection"
     CREDENTIAL_ACCESS = "credential-access"
     DATA_THEFT = "data-theft"
+    SECRECY = "secrecy"
     CODE_EXECUTION = "code-execution"
     COMMAND_INJECTION = "command-injection"
     SQL_INJECTION = "sql-injection"

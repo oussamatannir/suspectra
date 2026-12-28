@@ -31,7 +31,8 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM", "PTH", "RUF"]
 ignore = ["S603"]  # we start programs on purpose, always as a list and never through a shell
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S"]
+"tests/*" = ["S", "RUF001", "RUF003"]
+"src/suspectra/engines/wording.py" = ["RUF001", "RUF003"]  # lookalike letters are its subject
 
 [tool.mypy]
 strict = true

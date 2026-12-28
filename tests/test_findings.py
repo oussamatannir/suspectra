@@ -30,7 +30,7 @@ def test_two_engines_on_the_same_problem_become_one_agreed_finding():
 
 
 def test_one_engine_repeating_itself_is_not_agreement():
-    (one,) = merge([make("A", rule="x"), make("A", rule="y")])
+    (one,) = merge([make("A"), make("A")])
     assert one.proof is Proof.SUSPECTED
 
 
@@ -39,6 +39,7 @@ def test_different_problems_stay_separate():
     assert len(merge([make("A"), make("B", path="b.py")])) == 2
     assert len(merge([make("A"), make("B", kind=Kind.DATA_THEFT)])) == 2
     assert len(merge([make("A"), make("A", line=6)])) == 2
+    assert len(merge([make("A", rule="x"), make("A", rule="y")])) == 2
     assert (
         len(merge([make(kind=Kind.WORKFLOW, subject="x"), make(kind=Kind.WORKFLOW, subject="x", line=30)]))
         == 2

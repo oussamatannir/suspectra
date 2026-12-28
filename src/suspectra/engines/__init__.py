@@ -3,9 +3,10 @@ from suspectra.engines.gitleaks import Gitleaks
 from suspectra.engines.opengrep import Opengrep
 from suspectra.engines.osv import OsvScanner
 from suspectra.engines.skillspector import SkillSpector
+from suspectra.engines.wording import Wording
 from suspectra.engines.zizmor import Zizmor
 
 ENGINES: dict[str, list[Engine]] = {
-    "skill": [SkillSpector(), Opengrep(), Gitleaks(), OsvScanner()],
+    "skill": [SkillSpector(), Wording(), Opengrep(), Gitleaks(), OsvScanner()],
     "scan": [Opengrep(), Gitleaks(), OsvScanner(), Zizmor()],
 }
