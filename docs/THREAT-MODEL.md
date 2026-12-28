@@ -30,6 +30,7 @@ that holds each rule in place.
 | Exhaust the machine with huge or many files | Size and count limits on intake and on link downloads | `tests/test_link.py::test_too_large_empty_and_broken_downloads_are_refused` |
 | Steer the user's AI with hidden or disguised text | The wording engine finds invisible, reversed, and lookalike-letter instructions | `tests/test_wording.py`, `bench/corpus.py` (`hidden-text`, `inject-ar`) |
 | Run a script through the HTML report | The report has no JavaScript and escapes every piece of scanned text | `tests/test_report.py::test_hostile_text_is_escaped_everywhere` |
+| Get a real attack rated as harmless | Lowering needs proof in the file itself and never touches proven findings | `tests/test_weigh.py::test_tricks_do_not_lower_a_real_attack` |
 | Make a missing engine look like a clean result | A missing or broken engine is reported "not checked"; without Docker, scripts are not run at all | `tests/test_runner.py::test_missing_real_engines_are_not_checked`, `tests/test_spar.py::test_no_docker_is_not_checked_never_clean` |
 | Swap a pinned engine for a tampered build | Each engine download is checked against a SHA-256 fingerprint and refused if it differs | `src/suspectra/install.py` (`_compare`), `tests/test_install.py` |
 
@@ -37,9 +38,11 @@ that holds each rule in place.
 
 No telemetry, no accounts, no server of the author's. Over the user's own connection it only:
 
-1. downloads the pinned engines (from the engine makers; checked against a fingerprint),
-2. looks up package names in Google's public OSV database, and
-3. downloads a skill from a GitHub link, when the user asks it to.
+1. downloads the pinned engines (from the engine makers; checked against a fingerprint) and what the sealed
+   box is made of (Docker Hub, Debian and PyPI, when `doctor --install` builds it),
+2. lets Docker fetch the base image an app's Dockerfile names, and the PostgreSQL image, for sparring,
+3. looks up package names in Google's public OSV database, and
+4. downloads a skill from a GitHub link, when the user asks it to.
 
 ## Dependency trust
 
@@ -70,6 +73,11 @@ outside the box or the sparring sandbox.
   reported as "nothing seen", never as "safe".
 - The box and the sparring network were tested with Docker Desktop on Windows, not yet on Linux or macOS.
 - Containers share a kernel with the Docker host. A hole in that kernel or in Docker itself is not covered.
+- Some findings are rated lower than the engine rated them, for example a quoted attack in a lesson about
+  attacks (`src/suspectra/weigh.py`). Whoever writes a hostile skill can read those rules. So nothing is
+  removed, the reason is always shown, proven findings are never lowered, and most rules switch off when
+  anything serious is found beside them. `tests/test_weigh.py` holds the tricks that must not work.
+- Instructions written as ordinary, polite sentences are found only when they use words the rules know.
 - Sparring's first supported target shape is an HTTP app with a `suspectra.json` contract and a Dockerfile.
 - The engines are third-party tools; their own findings are only as good as they are. Suspectra's job is to
   run them safely, agree or disagree between them, and prove what it can in the box and the sandbox.

@@ -1,0 +1,91 @@
+# Suspectra
+
+**Is this AI skill safe to install? Are the holes in my web app real?** Suspectra checks, and shows how sure
+it is. It runs on your own computer: no account, no server, no telemetry.
+
+- **It runs the skill, not only reads it.** Scripts run in a sealed box with a fake home, fake passwords and a
+  fake internet. A skill that steals a key is caught doing it.
+- **It spars with your app.** It starts a private copy of your web app in Docker, signs up made-up users and
+  tries to break the rules. You get the exact requests that worked.
+- **It says how sure it is.** *Suspected* (one engine says so), *agreed* (several do), or *proven* (Suspectra
+  made it happen).
+- **It never calls a gap "safe".** If a part could not be checked, the answer is "not checked".
+- **It reads Arabic, French, Spanish and German**, and text hidden in pictures or in invisible letters.
+
+## Start
+
+You need [uv](https://docs.astral.sh/uv/). The sealed box and sparring also need Docker, version 28 or newer.
+
+```
+uv tool install git+https://github.com/oussamatannir/suspectra
+suspectra doctor --install
+```
+
+`doctor --install` downloads the engines from their makers, checks each one against a fingerprint, and builds
+the sealed box. After that:
+
+```
+suspectra skill https://github.com/someone/their-skill
+suspectra scan my-project
+suspectra spar my-web-app
+```
+
+| Command | Question it answers |
+| --- | --- |
+| `skill <folder or GitHub link>` | Is this skill from someone else safe to install? |
+| `scan <folder>` | Does my own project have risky code, leaked keys or old packages? |
+| `spar <folder>` | Which weaknesses of my running app are real? See [docs/SPARRING.md](docs/SPARRING.md). |
+| `approve <folder>`, `approved` | Is this still exactly the version I approved? |
+| `doctor` | Is everything installed? |
+
+Add `--report out.html` for a page you can open or share, and `--json` for programs. Exit codes: 0 nothing
+found, 1 problems found, 2 wrong use, 3 not everything could be checked.
+
+## With an AI agent
+
+Suspectra is also an MCP server, so a coding agent can find a hole, fix it, and spar again to prove the fix.
+
+```
+uv tool install "git+https://github.com/oussamatannir/suspectra[agent]"
+```
+
+Then add the command `suspectra-mcp` to your agent as an MCP server over stdio. The skill in
+[agent/suspectra-security](agent/suspectra-security/SKILL.md) teaches the agent how to use it.
+
+## How good is it?
+
+<!-- results -->
+
+## Limits
+
+- A clean result means "nothing seen", not "safe". A script can notice the box and behave.
+- Attacks written as polite, ordinary sentences are found only when they use words the rules know.
+- `scan` has its own web rules for JavaScript, TypeScript and Python. Other languages get the general checks.
+- Sparring needs a `Dockerfile` and a short description of the app's routes.
+- Only spar with apps that are yours. Suspectra can only reach the copy it starts itself.
+
+What it defends against, and the test behind every safety rule: [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md).
+
+## Engines
+
+Suspectra starts these open-source tools as separate programs, adds its own checks, and puts the answers
+together: [SkillSpector](https://github.com/NVIDIA/skillspector),
+[Opengrep](https://github.com/opengrep/opengrep), [Gitleaks](https://github.com/gitleaks/gitleaks),
+[OSV-Scanner](https://github.com/google/osv-scanner), [zizmor](https://github.com/zizmorcore/zizmor) and
+[Apiiro's rules](https://github.com/apiiro/malicious-code-ruleset). Details:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Development
+
+```
+uv sync --all-extras
+uv run pytest
+uv run python bench/run.py
+```
+
+Plain `pytest` skips the slow tests. Add `-m engines`, `-m box` or `-m spar` for the real engines, the sealed
+box and sparring.
+
+## Licence
+
+Apache-2.0

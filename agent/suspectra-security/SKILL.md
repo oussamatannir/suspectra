@@ -6,8 +6,8 @@ description: Check whether an AI skill is safe to install, scan your own project
 # Suspectra
 
 Suspectra checks code for security problems and shows how sure it is about each one. It runs locally; it
-starts nothing on anyone's server and needs no account. Every outside call is an engine download or a
-public package lookup, over this computer's own connection.
+starts nothing on anyone's server and needs no account. The only outside calls
+are downloads of the engines and Docker images, a public package lookup, and GitHub links you give it, over this computer's own connection.
 
 Each finding has a proof level: **suspected** (one engine), **agreed** (several engines), or **proven**
 (Suspectra made it happen and recorded the steps). Trust proven findings first.

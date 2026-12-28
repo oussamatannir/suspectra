@@ -2,6 +2,7 @@
 name = "suspectra"
 version = "0.1.0"
 description = "Checks AI skills and projects for security problems, and shows how sure it is about each one."
+readme = "README.md"
 requires-python = ">=3.13"
 license = "Apache-2.0"
 authors = [{ name = "Oussama Tannir" }]
@@ -9,6 +10,9 @@ dependencies = ["pydantic>=2.11", "rich>=14", "typer>=0.16", "uv>=0.9"]
 
 [project.optional-dependencies]
 agent = ["mcp>=2"]  # only needed to run the MCP server for AI agents
+
+[dependency-groups]
+dev = ["mypy>=1.16", "pytest>=8", "pytest-timeout>=2.3", "pytest-xdist>=3.6", "ruff>=0.12"]
 
 [project.scripts]
 suspectra = "suspectra.cli:main"
