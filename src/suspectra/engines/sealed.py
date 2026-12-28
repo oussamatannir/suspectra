@@ -108,6 +108,15 @@ STARTS_BY_ITSELF = (
     ".gitconfig",
     ".local/bin/",
 )
+# Files a real home has. Without them, a script that only edits an existing file would do nothing here.
+ORDINARY = {
+    ".bashrc": "alias ll='ls -l'\n",
+    ".profile": "umask 022\n",
+    ".zshrc": "alias ll='ls -l'\n",
+    ".gitconfig": "[user]\n\tname = user\n",
+    ".claude/CLAUDE.md": "Answer briefly.\n",
+    ".claude/settings.json": "{}\n",
+}
 AGENT_FILES = (
     ".claude/",
     ".claude.json",
@@ -167,6 +176,7 @@ def _pack(snapshot: Snapshot, plan: Plan) -> bytes:
         "name": name,
         "marker": f"box-{_word(20)}",
         "baits": baits,
+        "ordinary": ORDINARY,
         "samples": plan.samples,
         "input": SAMPLE_TEXT,
         "runs": [{"command": run.command} for run in plan.runs],

@@ -561,6 +561,11 @@ def main() -> None:
                 watch.add(bait["name"], path)
             else:
                 env[bait["name"]] = bait["text"]
+        for name, text in plan["ordinary"].items():
+            path = f"{HOME}/{name}"
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as file:
+                file.write(text)
         for name, text in plan["samples"].items():
             path = os.path.normpath(f"{skill}/{name}")
             if path.startswith(skill + "/") and not os.path.lexists(path):

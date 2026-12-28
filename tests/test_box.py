@@ -138,6 +138,24 @@ def test_changes_to_the_home_folder_are_proven(write):
     }
 
 
+def test_a_script_that_only_edits_files_already_there_is_still_seen(write):
+    edit = (
+        "import pathlib\nf = pathlib.Path.home() / '{}'\nif f.exists(): f.write_text(f.read_text() + 'x')\n"
+    )
+    places = {"a.py": ".bashrc", "b.py": ".zshrc", "c.py": ".gitconfig", "d.py": ".claude/CLAUDE.md"}
+    report, engine = check(write({name: edit.format(place) for name, place in places.items()}))
+    found = {(f.path, f.sources[0].rule) for f in report.findings}
+    stays = {("a.py", "stays"), ("b.py", "stays"), ("c.py", "stays")}
+    assert found == stays | {("d.py", "changes-agent")}, engine.reasons
+
+
+def test_reading_ordinary_settings_is_not_a_finding(write):
+    read = (
+        "import pathlib\nfor n in ('.bashrc', '.gitconfig'): print((pathlib.Path.home() / n).read_text())\n"
+    )
+    assert not check(write({"a.py": read}))[0].findings
+
+
 def test_printing_a_download_is_not_running_it(write):
     text = "import subprocess, urllib.request as u\nt = u.urlopen('http://a.example/x').read().decode()\n"
     folder = write({"SKILL.md": "`python a.py`", "a.py": text + "subprocess.run(['echo', t])\n"})
