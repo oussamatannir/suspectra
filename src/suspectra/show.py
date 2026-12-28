@@ -4,7 +4,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from suspectra.findings import Finding, Report, Severity, Status
+from suspectra.findings import Finding, Proof, Report, Severity, Status
 from suspectra.pins import BOX
 
 COLOURS = {
@@ -47,14 +47,32 @@ def _finding(console: Console, finding: Finding) -> None:
 
 
 def verdict(report: Report) -> Text:
-    count = len(report.findings)
-    if count:
-        text = Text(f"{count} problem{'s' if count > 1 else ''} found.", "bold")
+    loud = report.serious
+    notes = len(report.findings) - len(loud)
+    if loud:
+        sure = sum(f.proof is not Proof.SUSPECTED for f in loud)
+        maybe = len(loud) - sure
+        parts = [_count(sure, "problem")] if sure else []
+        parts += [_count(maybe, "possible problem")] if maybe else []
+        text = Text(f"{' and '.join(parts)} found.", "bold")
+        if notes:
+            text.append(f" Also {_count(notes, 'small note')}.", "bold")
         if not report.complete:
             text.append(" There may be more: some parts were not checked.", "bold yellow")
         return text
+    calm = _calm(report)
+    if notes:
+        calm.append(f" See the {_count(notes, 'small note')} above.", "bold")
+    return calm
+
+
+def _count(number: int, what: str) -> str:
+    return f"{number} {what}{'' if number == 1 else 's'}"
+
+
+def _calm(report: Report) -> Text:
     if not report.complete:
-        return Text("Not fully checked. Nothing was found in the parts that were.", "bold yellow")
+        return Text("Not fully checked. Nothing serious was found in the parts that were.", "bold yellow")
     if report.mode == "skill":
         box = next((e for e in report.engines if e.engine == BOX.name), None)
         if box and box.status is Status.CHECKED:

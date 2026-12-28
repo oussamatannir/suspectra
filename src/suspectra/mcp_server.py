@@ -35,7 +35,8 @@ def _result(report: Report, save_report_to: str | None) -> dict[str, Any]:
         "verdict": verdict(report).plain,
         "complete": report.complete,
         "exit_code": _exit_code(report),
-        "problems": len(report.findings),
+        "problems": len(report.serious),
+        "small_notes": len(report.findings) - len(report.serious),
         "report": report.model_dump(mode="json"),
     }
 

@@ -4,7 +4,6 @@ import anyio
 import pytest
 
 from suspectra import mcp_server
-from tests.test_spar_end_to_end import node_base, twin  # noqa: F401 - node_base is an autouse fixture
 
 
 def test_the_three_tools_are_registered():
@@ -27,6 +26,9 @@ def test_save_report_to_writes_a_self_contained_html_page(tmp_path):
 
 @pytest.mark.spar
 def test_an_agent_can_find_then_fix_then_retest(tmp_path):
+    from tests.test_spar_end_to_end import need_node, twin
+
+    need_node()
     found = mcp_server.spar_app(str(twin(tmp_path, "holes")))
     assert found["problems"] >= 5 and found["exit_code"] == 1  # find: real holes, proven
     fixed = mcp_server.spar_app(str(twin(tmp_path, "fixed")))  # fix: the agent's corrected app

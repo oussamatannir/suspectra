@@ -19,8 +19,7 @@ pytestmark = pytest.mark.spar
 SHOP = Path(__file__).parent / "shop"
 
 
-@pytest.fixture(scope="module", autouse=True)
-def node_base() -> None:
+def need_node() -> None:
     """The shop's Dockerfile says FROM node:24-slim; point that at whatever node image is loaded here."""
     if docker.image_id("node:24-slim"):
         return
@@ -28,6 +27,11 @@ def node_base() -> None:
     if not loaded:
         pytest.skip("no node image is loaded; run: docker pull node:24-slim")
     docker.call(["image", "tag", loaded[0], "node:24-slim"])
+
+
+@pytest.fixture(scope="module", autouse=True)
+def node_base() -> None:
+    need_node()
 
 
 def twin(tmp_path: Path, mode: str) -> Path:

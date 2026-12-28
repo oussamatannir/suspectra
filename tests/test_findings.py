@@ -1,5 +1,6 @@
 from suspectra.findings import EngineResult, Finding, Kind, Proof, Report, Severity, Source, Status, clean
 from suspectra.merge import merge
+from suspectra.show import verdict
 
 
 def make(engine="A", kind=Kind.SECRET, path="a.py", line=5, severity=Severity.HIGH, rule="r", **more):
@@ -75,3 +76,32 @@ def test_only_a_full_scan_counts_as_complete():
     assert not report(Status.NOT_NEEDED).complete
     assert not report().complete
     assert not report(Status.CHECKED, unread=["big.bin"]).complete
+
+
+def said(*findings, complete=True):
+    status = Status.CHECKED if complete else Status.NOT_CHECKED
+    engines = [EngineResult(engine="A", version="1", status=s) for s in (Status.CHECKED, status)]
+    report = Report(
+        version="1",
+        mode="scan",
+        target="t",
+        fingerprint="f",
+        files=1,
+        engines=engines,
+        findings=list(findings),
+    )
+    return verdict(report).plain
+
+
+def test_the_verdict_does_not_claim_more_than_was_shown():
+    proven, maybe, note = make(proof=Proof.PROVEN), make(), make(severity=Severity.LOW)
+    assert said(proven) == "1 problem found."
+    assert said(maybe, maybe) == "2 possible problems found."
+    assert said(proven, maybe, note) == "1 problem and 1 possible problem found. Also 1 small note."
+    assert said(maybe, complete=False).endswith("some parts were not checked.")
+
+
+def test_small_notes_alone_are_not_problems_but_are_mentioned():
+    note = make(severity=Severity.LOW)
+    assert said(note).startswith("No known problems found.") and "1 small note" in said(note)
+    assert said(note, complete=False).startswith("Not fully checked.")

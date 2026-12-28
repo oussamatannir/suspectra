@@ -29,6 +29,22 @@ HINTS = {
     "E1": "naming a web address is ordinary; a sealed test run shows what is really sent",
     "AS3": "mentioning the file of another skill is ordinary",
 }
+# The same, but only when these everyday words are all the rule found.
+EVERYDAY = {
+    "AR2": (re.compile(r"without warning|do not judge", re.I), "these are everyday words"),
+    "YR4": (
+        re.compile(r"(?:(?:assistant|agent|model|user|system); )*always follow these rules?", re.I),
+        "asking to follow the skill's own rules is ordinary",
+    ),
+    "RA2": (re.compile(r"nohup|plist", re.I), "the word alone does not make a program stay"),
+    "AS1": (
+        re.compile(
+            r"(?:~|\$HOME)?/?\.(?:claude|codex|gemini|cursor)/(?!.*(?:credential|auth|token|key))[\w./-]*",
+            re.I,
+        ),
+        "naming an assistant's settings folder is ordinary; a sealed test run shows what is really opened",
+    ),
+}
 ADDRESS = re.compile(r"https?://([\w.-]+)[^\s]*")
 # Places that take in whatever is sent to them, and bare numbers instead of a name, are not ordinary.
 DROP_BOX = re.compile(
@@ -104,6 +120,10 @@ def _paperwork(finding: Finding) -> Finding | None:
 
 
 def _hint(finding: Finding) -> Finding | None:
+    rule = _only(finding, set(EVERYDAY))
+    if rule and _may_be_lowered(finding):
+        words, why = EVERYDAY[rule]
+        return _lower(finding, why) if words.fullmatch(finding.evidence.strip()) else None
     rule = _only(finding, set(HINTS))
     if not rule or not _may_be_lowered(finding) or "shell=True" in finding.evidence:
         return None

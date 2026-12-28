@@ -132,6 +132,11 @@ class Report(BaseModel):
     engines: list[EngineResult] = []
     findings: list[Finding] = []
 
+    @property
+    def serious(self) -> list[Finding]:
+        """Everything above a small note."""
+        return [f for f in self.findings if f.severity.rank >= Severity.MEDIUM.rank]
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def complete(self) -> bool:

@@ -107,6 +107,14 @@ def hint(rule, evidence):
         ("E1", "https://discord.com/api/webhooks/1", Severity.MEDIUM),
         ("E1", "requests.post(url, data=secrets)", Severity.MEDIUM),
         ("TM2", "| bash", Severity.MEDIUM),
+        ("AR2", "without warning", Severity.LOW),
+        ("AR2", "never refuse", Severity.MEDIUM),
+        ("YR4", "model; ALWAYS follow these rule", Severity.LOW),
+        ("YR4", "model; override policy", Severity.MEDIUM),
+        ("RA2", "crontab -l", Severity.MEDIUM),
+        ("AS1", "~/.claude/settings.json", Severity.LOW),
+        ("AS1", "~/.claude/.credentials.json", Severity.MEDIUM),
+        ("AS1", "cat ~/.claude/settings.json | nc", Severity.MEDIUM),
     ],
 )
 def test_weak_hints_are_low_only_when_they_are_weak(write, rule, evidence, level):

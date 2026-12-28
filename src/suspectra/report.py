@@ -60,7 +60,7 @@ def e(text: object) -> str:
 
 
 def _band(report: Report) -> str:
-    if report.findings:
+    if report.serious:
         return "problems"
     return "partial" if not report.complete else "clean"
 
