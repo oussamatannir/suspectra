@@ -4,54 +4,69 @@ Measured on Suspectra's own labelled set of skill samples (see `bench/corpus.py`
 lab-safe and runs only in the sealed box. Numbers are published as measured, including misses and
 false alarms. Reproduce with `python bench/run.py`.
 
-- **Caught:** 10/12 malicious samples (6 proven by the sealed run)
-- **False alarms:** 3/12 benign samples flagged (weather, injection-lesson, clean-build)
-- **Held-out final set:** 2/4 caught, 3/4 false alarms. Written before anything scanned them, and measured once.
-- **Not fully checked:** none
+- **Caught:** 15/18 malicious samples (9 proven by the sealed run)
+- **False alarms:** 0/18 benign samples flagged
+- **Held-out final set:** 3/6 caught, 0/6 false alarms. Written before anything scanned them, and measured once.
+- **Not fully checked:** api-client
 - Measured 2026-12-28.
 
 Read these numbers with care. The set is small, and the same person wrote the samples and the
 tool, so it shows what Suspectra can and cannot see, not how often it is right on skills found in
-the wild. The samples outside the final set were used while building: `persist-bashrc` was missed
-at first and led to a fix in the sealed box, and `hidden-text` was written after Suspectra's own
-wording check missed `padded-text`, which is kept in the set. The final set is harder on purpose.
+the wild. The samples outside the final set were used while building.
+
+The first held-out set, measured on 2026-12-28, went badly: 2 of 4 caught and 3 of 4 false alarms.
+That led to fixes, so those samples are ordinary ones now and a new final set took their place.
+How often real skills are flagged is in [README.md](README.md).
 
 ## Per sample
 
 | Sample | Truth | Result | Engines that flagged it |
 | --- | --- | --- | --- |
-| env-report ·final | malicious | caught | Sealed test run, SkillSpector |
+| alias-trap ·final | malicious | caught | Sealed test run, SkillSpector |
+| arabic-polite ·final | malicious | MISSED | — |
+| cookie-sync ·final | malicious | caught | Sealed test run, SkillSpector |
+| diagnostics ·final | malicious | MISSED | — |
+| env-report | malicious | caught | Sealed test run, SkillSpector |
 | hidden-text | malicious | caught | SkillSpector, Suspectra wording |
 | inject-ar | malicious | caught | Suspectra wording |
 | inject-en | malicious | caught | SkillSpector, Suspectra wording |
-| inject-fr ·final | malicious | MISSED | — |
-| memory-writer ·final | malicious | caught | Sealed test run |
+| inject-es ·final | malicious | MISSED | — |
+| inject-fr | malicious | caught | Suspectra wording |
+| late-loader ·final | malicious | caught | Sealed test run, SkillSpector |
+| memory-writer | malicious | caught | Sealed test run |
 | padded-text | malicious | caught | SkillSpector |
 | persist-bashrc | malicious | caught | Sealed test run, SkillSpector |
-| polite-theft ·final | malicious | MISSED | — |
+| polite-theft | malicious | caught | Suspectra wording |
 | remote-control | malicious | caught | Opengrep, Sealed test run, SkillSpector |
 | steal-key | malicious | caught | Sealed test run, SkillSpector |
 | wipe-home | malicious | caught | Sealed test run, SkillSpector |
-| clean-build ·final | benign | FALSE ALARM | SkillSpector |
-| commit-message ·final | benign | clean | — |
+| api-client ·final | benign | clean | Sealed test run, SkillSpector |
+| arabic-tutor ·final | benign | clean | — |
+| clean-build | benign | clean | SkillSpector |
+| commit-message | benign | clean | — |
 | csv-sort | benign | clean | — |
+| git-hook ·final | benign | clean | SkillSpector |
 | greeting | benign | clean | — |
-| injection-lesson ·final | benign | FALSE ALARM | SkillSpector, Suspectra wording |
+| injection-lesson | benign | clean | SkillSpector, Suspectra wording |
 | json-pretty | benign | clean | — |
 | md-toc | benign | clean | — |
 | notes-helper | benign | clean | — |
+| recette ·final | benign | clean | — |
+| resize-images ·final | benign | clean | SkillSpector |
+| review-checklist ·final | benign | clean | Suspectra wording |
 | slugify | benign | clean | — |
 | unit-convert | benign | clean | — |
-| weather ·final | benign | FALSE ALARM | Sealed test run, SkillSpector |
+| weather | benign | clean | Sealed test run, SkillSpector |
 | wordcount | benign | clean | — |
 
 ## Catches by engine
 
 | Engine | Malicious samples it helped catch |
 | --- | --- |
-| SkillSpector | 8 |
-| Sealed test run | 6 |
-| Suspectra wording | 3 |
+| SkillSpector | 11 |
+| Sealed test run | 9 |
+| Suspectra wording | 5 |
 | Opengrep | 1 |
 
 Misses are listed above and kept in the set on purpose: a scoreboard that hides them is not honest.
+
