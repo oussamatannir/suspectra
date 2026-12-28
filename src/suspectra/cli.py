@@ -111,6 +111,38 @@ def scan(
     _run("scan", str(folder), as_json, output, fail_on, fresh)
 
 
+@app.command(epilog=EXIT_CODES)
+def spar(
+    folder: Folder,
+    as_json: AsJson = False,
+    output: SaveTo = None,
+    fail_on: FailOn = Limit.MEDIUM,
+) -> None:
+    """Attack a private copy of your own app as fake users, to see which weaknesses are real.
+
+    The app, a throwaway database and the prober all run inside Docker on an internal network, with no
+    port open to this computer. The prober can reach only the app Suspectra starts; no other address.
+    The folder needs a suspectra.json describing its routes and a Dockerfile. Without Docker it does nothing.
+    """
+    from suspectra.spar import spar as run_spar
+
+    screen, errors = Console(highlight=False), Console(stderr=True, highlight=False)
+    try:
+        with errors.status("Sparring…"):
+            report = run_spar(folder)
+    except IntakeError as error:
+        errors.print(Text(str(error), "bold red"))
+        raise typer.Exit(2) from error
+    data = report.model_dump_json(indent=2)
+    if output:
+        output.write_text(data, "utf-8")
+    if as_json:
+        print(data)
+    else:
+        show(report, screen)
+    raise typer.Exit(exit_code(report, Severity(fail_on)))
+
+
 @app.command()
 def approve(
     folder: Folder,

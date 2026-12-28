@@ -59,7 +59,7 @@ def write(tmp_path: Path) -> Write:
 @pytest.fixture(autouse=True)
 def own_home(tmp_path: Path, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """Unit tests never touch the real engines or saved results."""
-    if request.node.get_closest_marker("engines") or request.node.get_closest_marker("box"):
+    if any(request.node.get_closest_marker(name) for name in ("engines", "box", "spar")):
         return
     monkeypatch.setenv("SUSPECTRA_HOME", str(tmp_path / "home"))
 
@@ -73,6 +73,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     if config.getoption("-m") or os.environ.get("SUSPECTRA_TEST_ENGINES"):
         return
     for item in items:
-        for marker in ("engines", "box"):
+        for marker in ("engines", "box", "spar"):
             if item.get_closest_marker(marker):
                 item.add_marker(pytest.mark.skip(reason=f"run with: pytest -m {marker}"))

@@ -23,6 +23,7 @@ timeout = 180
 markers = [
   "engines: runs the real scanners (needs `suspectra doctor --install` first)",
   "box: runs scripts in the real sealed box (needs Docker and `suspectra doctor --install`)",
+  "spar: runs the practice shop and prober in real Docker containers (needs Docker)",
 ]
 
 [tool.ruff]

@@ -1,0 +1,78 @@
+{
+  "health": "/health",
+  "signup": {
+    "method": "POST",
+    "path": "/signup"
+  },
+  "login": {
+    "method": "POST",
+    "path": "/login"
+  },
+  "token_field": "token",
+  "checks": [
+    {
+      "id": "notes-idor",
+      "type": "owned_resource",
+      "create": {
+        "method": "POST",
+        "path": "/notes"
+      },
+      "id_field": "id",
+      "secret_field": "text",
+      "read": {
+        "method": "GET",
+        "path": "/notes/{id}"
+      }
+    },
+    {
+      "id": "admin-open",
+      "type": "admin_only",
+      "request": {
+        "method": "GET",
+        "path": "/admin/users"
+      }
+    },
+    {
+      "id": "search-sqli",
+      "type": "sql_search",
+      "request": {
+        "method": "GET",
+        "path": "/search?q={q}"
+      },
+      "rows_field": "items"
+    },
+    {
+      "id": "pay-skip",
+      "type": "must_pay",
+      "order": {
+        "method": "POST",
+        "path": "/orders"
+      },
+      "id_field": "id",
+      "fulfill": {
+        "method": "POST",
+        "path": "/orders/{id}/ship"
+      },
+      "paid_check": "shipped"
+    },
+    {
+      "id": "coupon-race",
+      "type": "redeem_once",
+      "setup": {
+        "method": "POST",
+        "path": "/coupons"
+      },
+      "code_field": "code",
+      "redeem": {
+        "method": "POST",
+        "path": "/redeem"
+      },
+      "times": 8
+    }
+  ],
+  "port": 3000,
+  "database": false,
+  "env": {
+    "MODE": "holes"
+  }
+}

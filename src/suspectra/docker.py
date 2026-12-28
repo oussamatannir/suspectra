@@ -54,10 +54,15 @@ def running() -> bool:
     return call(["version", "--format", "{{.Server.Version}}"], 15).code == 0
 
 
+def image_id(name: str) -> str:
+    """The fingerprint of an image by name, or an empty string when it is not present."""
+    done = call(["image", "inspect", "--format", "{{.Id}}", name], 15)
+    return done.out.decode().strip() if done.code == 0 else ""
+
+
 def image() -> str:
     """The fingerprint of the finished box, or an empty string when it is not built."""
-    done = call(["image", "inspect", "--format", "{{.Id}}", tag()], 15)
-    return done.out.decode().strip() if done.code == 0 else ""
+    return image_id(tag())
 
 
 def build() -> str:

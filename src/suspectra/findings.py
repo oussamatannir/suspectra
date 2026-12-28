@@ -61,6 +61,8 @@ class Kind(StrEnum):
     OPEN_REDIRECT = "open-redirect"
     SCRIPTING = "cross-site-scripting"
     WEAK_LOGIN = "weak-login"
+    ACCESS_CONTROL = "broken-access-control"
+    RACE = "race-condition"
     HIDDEN_CODE = "hidden-code"
     SUPPLY_CHAIN = "supply-chain"
     PERMISSIONS = "permissions"
