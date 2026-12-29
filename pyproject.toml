@@ -3,7 +3,7 @@ name = "suspectra"
 version = "0.1.0"
 description = "Checks AI skills and projects for security problems, and shows how sure it is about each one."
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = "==3.13.*"  # yara-python, which SkillSpector needs, has no ready-made build for newer versions
 license = "MIT"
 authors = [{ name = "Oussama Tannir" }]
 dependencies = ["pydantic>=2.11", "rich>=14", "typer>=0.16", "uv>=0.9"]
