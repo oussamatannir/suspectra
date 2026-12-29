@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
+from contextlib import suppress
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from suspectra import __version__, docker
 from suspectra.engines.base import last_line
@@ -40,6 +42,8 @@ PROBE = Path(__file__).parent / "spar_probe.py"
 DB_HOST, APP_HOST = "db", "app"
 DEFAULT_DB_IMAGE = "postgres:16-alpine"
 APP_SECONDS = 420  # building and running the app, the database and the prober, all together
+OFFICIAL_SYNTAX = re.compile(r"docker/dockerfile(?::[\w.-]+)?(?:@sha256:[0-9a-f]{64})?")
+REMOVE_NETWORK = ("network", "rm", "--force")
 KNOWN_KINDS = {k.value for k in Kind}
 
 
@@ -66,6 +70,65 @@ class Probed(BaseModel):
 class ProbeReport(BaseModel):
     probed: list[Probed] = []
     gaps: list[str] = []
+
+
+class Route(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] = "GET"
+    path: str = Field(pattern=r"^/")
+
+
+class Check(BaseModel):
+    """One check. The names must be exact, so that a typing mistake is noticed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    type: str
+    create: Route | None = None
+    read: Route | None = None
+    request: Route | None = None
+    order: Route | None = None
+    fulfill: Route | None = None
+    setup: Route | None = None
+    redeem: Route | None = None
+    id_field: str | None = None
+    secret_field: str | None = None
+    admin_text: str | None = None
+    refused_text: str | None = None
+    rows_field: str | None = None
+    finds: str | None = None
+    paid_check: str | None = None
+    code_field: str | None = None
+    success_field: str | None = None
+    times: int | None = Field(None, ge=2, le=50)
+
+
+ROUTES = {
+    "owned_resource": ("create", "read"),
+    "admin_only": ("request",),
+    "sql_search": ("request",),
+    "must_pay": ("order", "fulfill"),
+    "redeem_once": ("redeem",),
+}
+ImageName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_./:@-]{0,250}$")]
+
+
+class Contract(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    port: int = Field(3000, ge=1, le=65535)
+    health: str = Field("/", pattern=r"^/")
+    signup: Route
+    login: Route | None = None
+    token_field: str = "token"  # noqa: S105 - the name of a field, not a password
+    auth_header: str = Field("Authorization", pattern=r"^[A-Za-z0-9-]{1,100}$")
+    database: Literal["postgres", False] = "postgres"
+    db_image: ImageName | None = None
+    image: ImageName | None = None
+    env: dict[Annotated[str, Field(pattern=r"^[A-Za-z_][\w.]*$")], str] = {}
+    checks: list[Check] = Field(min_length=1)
 
 
 def read_contract(folder: Path) -> dict[str, Any]:
@@ -110,7 +173,50 @@ def read_contract(folder: Path) -> dict[str, Any]:
     for check in checks:
         if check.get("type") not in CHECKS:
             raise IntakeError(f"Unknown check type {check.get('type')!r} in suspectra.json.")
-    return contract
+    try:
+        good = Contract.model_validate({k: v for k, v in contract.items() if k != "$schema"})
+    except ValidationError as error:
+        first = error.errors(include_url=False, include_input=False)[0]
+        where_in = ".".join(str(part) for part in first["loc"])
+        raise IntakeError(f"suspectra.json is not right at {where_in}: {first['msg']}") from error
+    for one in good.checks:
+        if missing := [name for name in ROUTES[one.type] if getattr(one, name) is None]:
+            raise IntakeError(f'The check "{one.id}" in suspectra.json needs a route called "{missing[0]}".')
+    if not good.image:
+        _refuse_outside_help((folder / "Dockerfile").read_text("utf-8-sig", "replace"))
+    return good.model_dump(exclude_none=True)
+
+
+def _refuse_outside_help(dockerfile: str) -> None:
+    """Docker itself carries out some lines, outside the closed network. A line may also be split over
+    several rows, so both the rows and the joined lines are looked at."""
+    lines, whole = dockerfile.splitlines(), ""
+    joined = []
+    for line in lines:
+        if whole and (not line.strip() or line.lstrip().startswith("#")):
+            continue  # Docker drops these in the middle of a split line
+        whole += line
+        if whole.rstrip().endswith("\\"):
+            whole = whole.rstrip()[:-1]
+            continue
+        joined.append(whole)
+        whole = ""
+    if any(re.match(r"(?i)\s*(?:ONBUILD\s+)?ADD\b", line) for line in [*lines, *joined, whole]):
+        raise IntakeError(
+            "The Dockerfile uses ADD, which can fetch an address from outside the closed network. "
+            "Use COPY for files of the app."
+        )
+    for line in lines:
+        setting = re.match(r"(?i)\s*(?:#|//)\s*(syntax|escape)\s*=\s*(.*?)\s*$", line)
+        if setting and not (
+            setting[2] == "\\" if setting[1].lower() == "escape" else OFFICIAL_SYNTAX.fullmatch(setting[2])
+        ):
+            raise IntakeError(
+                f"The Dockerfile has a “{setting[1]}” line that would change how Docker reads it. Remove it."
+            )
+    start = next((line.strip() for line in lines if line.strip() and not line.startswith("#!")), "")
+    if start.startswith("{"):
+        raise IntakeError("The Dockerfile does not start like a Dockerfile.")
 
 
 def _check_specs(contract: dict[str, Any]) -> list[Any]:
@@ -163,6 +269,8 @@ def db_args(net: str, name: str, image: str, password: str) -> list[str]:
     return [
         "run",
         "--detach",
+        # Only the standard database may be downloaded. A folder must not choose what Docker fetches.
+        *([] if image == DEFAULT_DB_IMAGE else ["--pull=never"]),
         f"--name={name}",
         f"--network={net}",
         f"--network-alias={DB_HOST}",
@@ -192,6 +300,7 @@ def app_args(net: str, name: str, image: str, env: dict[str, str]) -> list[str]:
     args = [
         "run",
         "--detach",
+        "--pull=never",
         f"--name={name}",
         f"--network={net}",
         f"--network-alias={APP_HOST}",
@@ -207,11 +316,13 @@ def app_args(net: str, name: str, image: str, env: dict[str, str]) -> list[str]:
     return args
 
 
-def prober_args(net: str, base: str, image: str, contract: dict[str, Any]) -> list[str]:
+def prober_args(net: str, name: str, base: str, image: str, contract: dict[str, Any]) -> list[str]:
     return [
         "run",
         "--rm",
         "--interactive",
+        "--pull=never",
+        f"--name={name}",
         f"--network={net}",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
@@ -239,6 +350,7 @@ def run_sparring(folder: Path, contract: dict[str, Any], image: str) -> ProbeRep
     """Build and start everything on a fresh internal network, run the prober, then remove it all."""
     mark = secrets.token_hex(8)
     net, db, app = f"spar-net-{mark}", f"spar-db-{mark}", f"spar-app-{mark}"
+    prober = f"spar-prober-{mark}"
     app_image = str(contract.get("image") or f"suspectra-app:{mark}")
     port = int(contract.get("port", 3000))
     password = secrets.token_hex(16)
@@ -263,7 +375,8 @@ def run_sparring(folder: Path, contract: dict[str, Any], image: str) -> ProbeRep
         made.append(("container", app))
         _started(docker.call(app_args(net, app, app_image, env), 120), "app")
         base = f"http://{APP_HOST}:{port}"
-        done = docker.call(prober_args(net, base, image, contract), APP_SECONDS, PROBE.read_bytes())
+        made.append(("container", prober))
+        done = docker.call(prober_args(net, prober, base, image, contract), APP_SECONDS, PROBE.read_bytes())
         if done.code:
             raise EngineFailure(f"the prober stopped too early ({last_line(done.err)})")
         try:
@@ -271,11 +384,11 @@ def run_sparring(folder: Path, contract: dict[str, Any], image: str) -> ProbeRep
         except ValidationError as error:
             raise EngineFailure("the prober gave an answer that could not be read") from error
     finally:
-        for kind, name in reversed(made):
-            docker.call(
-                ["rm", "--force", name] if kind == "container" else ["image", "rm", "--force", name], 60
-            )
-        docker.call(["network", "rm", "--force", net], 60)
+        # The last one started goes first. When one step fails, the others are still tried.
+        remove = {"container": ["rm", "--force", "--volumes"], "image": ["image", "rm", "--force"]}
+        for command in [*([*remove[kind], name] for kind, name in reversed(made)), [*REMOVE_NETWORK, net]]:
+            with suppress(EngineFailure):
+                docker.call(command, 60)
 
 
 def _finding(one: Probed) -> Finding:

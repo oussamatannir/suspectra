@@ -4,14 +4,22 @@
 tries to break its rules. A hole is reported as **proven** only when it really worked, with every request
 that was sent.
 
-The copy runs in a closed Docker network. It cannot reach the internet or your computer, and nothing but the
-prober can reach it. Everything is removed afterwards. It needs Docker 28 or newer.
+The running copy is in a closed Docker network. It cannot reach the internet or your computer, and nothing but
+the prober can reach it. The containers, the network and the built image are removed afterwards. It needs
+Docker 28 or newer.
+
+**Building is less closed than running, so only spar with a Dockerfile you trust.** Docker downloads the images
+that `FROM`, `COPY --from` and Docker's own `# syntax=` line name. The commands inside the build have no
+internet.
 
 ## What the folder needs
 
-1. A `Dockerfile` for the app. It is built without internet, so copy in what it needs, or build the image
-   yourself first and name it as `"image"`.
-2. A `suspectra.json` that describes the routes. Only paths are allowed, never whole addresses.
+1. A `Dockerfile` for the app. Its commands have no internet, so copy in what the app needs, or build the
+   image yourself first and name it as `"image"`. `ADD` is refused, because Docker would fetch an address for
+   it: use `COPY`. An image named in `suspectra.json` must already be on your computer; Suspectra never
+   downloads it.
+2. A `suspectra.json` that describes the routes. Only paths are allowed, never whole addresses. A misspelled
+   or unknown name is refused, so that a typing mistake cannot switch a check off.
 
 ```json
 {
@@ -51,11 +59,22 @@ app at host `db`, user and database `app`. Pass its password on through `env` wi
 | `must_pay` | an order goes through without being paid | `order`, `fulfill` with `{id}` |
 | `redeem_once` | one code is used many times at the same moment | `redeem`, and `setup` to make a code |
 
-Optional fields: `id_field`, `secret_field`, `rows_field`, `paid_check`, `code_field`, `times`, and for
-`admin_only` also `admin_text`: some words that only the admin page contains. Use it when the page is HTML,
-because a sign-in page also answers "200 OK".
+Many apps answer "200 OK" even when they refuse, and a new app has an empty database. These fields tell
+Suspectra what a yes and a no look like in your app. Without them it says "not checked" when it cannot tell.
 
-If a route does not work, the check is reported as "not checked", never as passed.
+| Field | For | Meaning |
+| --- | --- | --- |
+| `admin_text` | `admin_only` | words that only the admin page contains. Needed to prove the hole |
+| `refused_text` | `admin_only`, `must_pay` | words of the refusal, when it is not a 401, 402, 403 or 409 |
+| `rows_field` | `sql_search` | the list of results inside the answer |
+| `finds` | `sql_search` | a word that finds something. Needed to pass, because an empty list proves nothing |
+| `paid_check` | `must_pay` | a field that is true when the order went through (default `shipped`) |
+| `success_field` | `redeem_once` | a field that is true only when the code was accepted. Needed to prove the hole |
+| `code_field`, `times` | `redeem_once` | where the new code is in the answer, and how many uses at once (2 to 50) |
+| `id_field`, `secret_field` | the others | where the number of the new item is, and the field for the private text |
+
+A check passes only when the app clearly said no. A missing page, a crash or an unclear answer is reported as
+"not checked".
 
 `tests/shop` is a small practice shop with all five holes. Try `suspectra spar tests/shop`, then change
 `MODE` to `fixed` in its `suspectra.json` and run it again.

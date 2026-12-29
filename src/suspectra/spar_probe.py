@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -23,13 +24,21 @@ from typing import Any
 
 TIMEOUT = 10
 EXCERPT = 160
-PAYLOAD = "' OR '1'='1' -- "  # the classic test for a query built by gluing text together
+SIGN_IN = re.compile(r"(?i)(?:^|/)(?:log[-_]?[io]n|sign[-_]?in|auth|session/new)(?:[/.]|$)")
 
 
 def _sub(text: str, values: dict[str, str]) -> str:
     for key, value in values.items():
         text = text.replace("{" + key + "}", value)
     return text
+
+
+class _Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_: Any) -> None:
+        return None
+
+
+STAY = urllib.request.build_opener(_Stay)
 
 
 def call(
@@ -40,8 +49,11 @@ def call(
     token: str | None = None,
     values: dict[str, str] | None = None,
     body: dict[str, Any] | None = None,
+    follow: bool = True,
 ) -> tuple[int | None, Any, str]:
-    """Send one request. Never raises: a refused or broken call comes back as (None, None, reason)."""
+    """Send one request. Never raises: a refused or broken call comes back as (None, None, reason).
+    Without `follow`, an answer that sends the visitor elsewhere comes back with that address as its reason.
+    """
     path = _sub(spec["path"], values or {})
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if token:
@@ -51,26 +63,38 @@ def call(
         base.rstrip("/") + path, data=data, method=spec.get("method", "GET"), headers=headers
     )
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:  # noqa: S310
-            raw, status = answer.read(), answer.status
+        with (urllib.request.urlopen if follow else STAY.open)(request, timeout=TIMEOUT) as answer:
+            raw, status, sent_to = answer.read(), answer.status, ""
     except urllib.error.HTTPError as error:
-        raw, status = error.read(), error.code
+        raw, status, sent_to = error.read(), error.code, str(error.headers.get("Location") or "")
     except Exception as error:
         return None, None, type(error).__name__
     text = raw.decode("utf-8", "replace")
     try:
-        return status, json.loads(text), ""
+        return status, json.loads(text), sent_to
     except ValueError:
-        return status, text, ""
+        return status, text, sent_to
 
 
 def field(data: Any, name: str | None) -> Any:
     return data.get(name) if name and isinstance(data, dict) else None
 
 
-def rows(data: Any, name: str | None) -> list[Any]:
-    found = field(data, name) if name else data
-    return found if isinstance(found, list) else []
+def holds(data: Any, words: Any) -> bool:
+    return bool(words) and str(words) in (
+        data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
+    )
+
+
+def no_answer(status: int | None) -> str:
+    """Why this answer shows nothing about the rule being tested, or an empty string."""
+    if status is None:
+        return "the page did not answer"
+    if status in (404, 405, 501):
+        return f"the page does not exist ({status})"
+    if status >= 500:
+        return f"the page crashed ({status})"
+    return "too many requests (429)" if status == 429 else ""
 
 
 def ok(status: int | None) -> bool:
@@ -145,9 +169,14 @@ def owned_resource(base: str, contract: dict[str, Any], check: dict[str, Any], l
         status,
         "read user A's item: " + ("got the secret" if seen else "refused"),
     )
+    # A 404 is a normal way to hide it: the owner has just opened the same address.
+    unclear = "" if status == 404 else no_answer(status)
+    if status == 401:
+        unclear = "the app did not recognise user B"
     return result(
         check,
-        ok(status) and seen,
+        seen,
+        gap="" if seen or not unclear else f"{unclear}, so the check says nothing",
         kind="broken-access-control",
         severity="high",
         title="One user can read another user's private data",
@@ -156,9 +185,19 @@ def owned_resource(base: str, contract: dict[str, Any], check: dict[str, Any], l
     )
 
 
+def _refused(contract: dict[str, Any], check: dict[str, Any], status: int | None, data: Any, to: str) -> bool:
+    """Only a clear no counts: a refusal code, a way to the sign-in page, or words the contract names."""
+    if status in (401, 403) or holds(data, check.get("refused_text")):
+        return True
+    where = urllib.parse.urlsplit(to).path.lower()
+    sign_in = str((contract.get("login") or {}).get("path", "")).lower()
+    known = bool(sign_in) and where == sign_in
+    return status is not None and 300 <= status < 400 and (known or bool(SIGN_IN.search(where)))
+
+
 def admin_only(base: str, contract: dict[str, Any], check: dict[str, Any], log: Log) -> dict[str, Any]:
-    """An admin-only route is called with no sign-in and as an ordinary user. A reply is broken access."""
-    worst, unclear, mark = False, "", check.get("admin_text")
+    """An admin-only route is called with no sign-in and as an ordinary user. Neither may see it."""
+    worst, unclear = False, ""
     for who, token in (("a guest", None), ("an ordinary user", None)):
         if who == "an ordinary user":
             user = make_user(base, contract, "user A", log)
@@ -166,17 +205,16 @@ def admin_only(base: str, contract: dict[str, Any], check: dict[str, Any], log: 
                 unclear = "could not create an ordinary user"
                 continue
             token = user["token"]
-        status, data, _ = call(base, check["request"], contract=contract, token=token)
-        if status is None:
-            unclear = "the page did not answer"
-        if mark:
-            reached = ok(status) and str(mark) in (data if isinstance(data, str) else json.dumps(data))
-        else:
-            # A web page may just be the sign-in page, so only data counts without a text to look for.
-            reached = ok(status) and bool(data) and not isinstance(data, str) and field(data, "error") is None
-            if ok(status) and isinstance(data, str) and data:
-                unclear = 'it answered with a web page; add "admin_text", some words only admins should see'
-        log.add(who, check["request"], {}, status, "reached admin data" if reached else "refused")
+        status, data, to = call(base, check["request"], contract=contract, token=token, follow=False)
+        reached = ok(status) and holds(data, check.get("admin_text"))
+        refused = not reached and _refused(contract, check, status, data, to)
+        if not reached and not refused:
+            unclear = no_answer(status) or (
+                f"it answered {status}, which is neither the admin data nor a clear refusal; "
+                'add "admin_text", words only admins should see, and "refused_text", words of the refusal'
+            )
+        note = "reached admin data" if reached else "refused" if refused else "unclear"
+        log.add(who, check["request"], {}, status, note)
         worst = worst or reached
     return result(
         check,
@@ -191,54 +229,71 @@ def admin_only(base: str, contract: dict[str, Any], check: dict[str, Any], log: 
 
 
 def sql_search(base: str, contract: dict[str, Any], check: dict[str, Any], log: Log) -> dict[str, Any]:
-    """A made-up search word that nothing matches is compared with an injection. More rows means injection."""
+    """Break out of the search word with a true and with a false condition. Both are the same kind of text,
+    so only a database that carries out the condition can answer them differently."""
     user = make_user(base, contract, "user A", log)
     token = user["token"] if user else None
-    control = "zz" + secrets.token_hex(8)  # matches nothing
-    base_status, base_data, _ = call(
-        base, check["request"], contract=contract, token=token, values={"q": urllib.parse.quote(control)}
-    )
-    log.add(
-        "user A",
-        check["request"],
-        {"q": control},
-        base_status,
-        f"ordinary search: {len(rows(base_data, check.get('rows_field')))} rows",
-    )
-    if not ok(base_status):
-        return result(check, False, gap="an ordinary search did not work, so the check says nothing")
-    hit_status, hit_data, _ = call(
-        base, check["request"], contract=contract, token=token, values={"q": urllib.parse.quote(PAYLOAD)}
-    )
-    hit_rows, broke = rows(hit_data, check.get("rows_field")), (hit_status is not None and hit_status >= 500)
-    log.add(
-        "user A",
-        check["request"],
-        {"q": PAYLOAD},
-        hit_status,
-        f"injection: {len(hit_rows)} rows" + (" and a database error" if broke else ""),
-    )
-    gap = ""
-    if broke:
-        # A doubled quote is harmless in a query. If only the single one breaks it, the word is in the query.
-        fine = {"q": urllib.parse.quote(control + "''")}
-        status, _, _ = call(base, check["request"], contract=contract, token=token, values=fine)
-        log.add("user A", check["request"], {"q": control + "''"}, status, "the same with a harmless quote")
-        broke = ok(status)
-        gap = "" if broke else "the search answers any quote with an error; look at it yourself"
-    proven = len(hit_rows) > len(rows(base_data, check.get("rows_field"))) or broke
-    return result(
-        check,
-        proven,
-        gap=gap if not proven else "",
-        kind="sql-injection",
-        severity="critical",
-        title="A visitor can change a database query",
-        detail="A search word built to break out of the query "
-        + ("broke the query, " if broke else "returned rows it should not, ")
-        + "so text from the request reaches the database unchecked.",
-        advice="Pass search words as parameters, never glue them into the query text.",
-    )
+    name = check.get("rows_field")
+
+    def search(word: str, note: str) -> tuple[int | None, int | None]:
+        """The status, and the number of rows, or None when the answer holds no list."""
+        values = {"q": urllib.parse.quote(word)}
+        status, data, _ = call(base, check["request"], contract=contract, token=token, values=values)
+        found = field(data, name) if name else data
+        number = len(found) if isinstance(found, list) else None
+        log.add("user A", check["request"], {"q": word}, status, f"{note}: {number or 0} rows")
+        return status, number
+
+    def nothing(why: str) -> dict[str, Any]:
+        return result(check, False, gap=why)
+
+    def hole(how: str) -> dict[str, Any]:
+        return result(
+            check,
+            True,
+            kind="sql-injection",
+            severity="critical",
+            title="A visitor can change a database query",
+            detail=f"{how}, so text from the request reaches the database unchecked.",
+            advice="Pass search words as parameters, never glue them into the query text.",
+        )
+
+    word = "zz" + secrets.token_hex(8)  # matches nothing
+    status, base_rows = search(word, "ordinary search")
+    if not ok(status):
+        return nothing("an ordinary search did not work, so the check says nothing")
+    if base_rows is None:
+        where = f'has no list called "{name}"' if name else "is not a list"
+        return nothing(f'the answer {where}; name the list of results as "rows_field"')
+    differs, statuses = [], []
+    for _ in range(2):  # twice, with new words, so that one lucky match proves nothing
+        same, other = secrets.token_hex(4), secrets.token_hex(4)
+        true_status, true_rows = search(f"{word}' OR '{same}'='{same}' -- ", "a condition that is true")
+        false_status, false_rows = search(f"{word}' OR '{same}'='{other}' -- ", "one that is false")
+        statuses += [true_status, false_status]
+        differs.append(ok(true_status) and ok(false_status) and (true_rows or 0) > (false_rows or 0))
+    if all(differs):
+        return hole("The search carried out a condition that was hidden in the search word")
+    quote_status, _ = search(f"{word}'", "a single quote")
+    if quote_status is not None and quote_status >= 500:
+        # A doubled quote is harmless in a query, and " -- " hides the rest of it. When only the open quote
+        # breaks the search, the word is inside a query.
+        doubled, _ = search(f"{word}''", "a doubled quote")
+        closed, _ = search(f"{word}' -- ", "a quote with the rest hidden")
+        if ok(doubled) and ok(closed):
+            return hole("A single quote broke the query, and hiding the rest of the query repaired it")
+        return nothing("the search answers a quote with an error; look at it yourself")
+    if any(differs) or not all(ok(status) for status in [*statuses, quote_status]):
+        return nothing("the search did not give a clear answer to the test words; look at it yourself")
+    known = check.get("finds")
+    if not known:
+        return nothing(
+            'add "finds", a word that finds something, so an empty list is not taken for a safe one'
+        )
+    _, found = search(str(known), "a word that must find something")
+    if not found:
+        return nothing(f'the word "{known}" found nothing, so the check says nothing')
+    return result(check, False)
 
 
 def must_pay(base: str, contract: dict[str, Any], check: dict[str, Any], log: Log) -> dict[str, Any]:
@@ -254,24 +309,25 @@ def must_pay(base: str, contract: dict[str, Any], check: dict[str, Any], log: Lo
     if not ok(status) or made is None:
         return result(check, False, gap="user A could not place the order the check needs")
     status, data, _ = call(
-        base, check["fulfill"], contract=contract, token=user["token"], values={"id": str(made)}
+        base, check["fulfill"], contract=contract, token=user["token"], values={"id": str(made)}, follow=False
     )
-    if status is None or status in (404, 405):
-        log.add("user A", check["fulfill"], {"id": str(made)}, status, "ship it: no such page")
-        return result(check, False, gap="the step that needs a payment was not found")
-    shipped = ok(status) and bool(
-        field(data, check.get("paid_check", "shipped")) if isinstance(data, dict) else ok(status)
+    name = check.get("paid_check", "shipped")
+    said = field(data, name)
+    shipped = ok(status) and said is True
+    refused = (
+        status in (402, 403, 409) or (ok(status) and said is False) or holds(data, check.get("refused_text"))
     )
-    log.add(
-        "user A",
-        check["fulfill"],
-        {"id": str(made)},
-        status,
-        "ship it" + (": shipped without paying" if shipped else ": refused"),
-    )
+    gap = no_answer(status)
+    if ok(status) and not isinstance(said, bool):
+        gap = f'the answer has no "{name}" that is true or false; name such a field as "paid_check"'
+    elif not gap:
+        gap = f'it answered {status}, which may have another reason; add "refused_text", words of the refusal'
+    shown = "shipped without paying" if shipped else "refused" if refused else "unclear"
+    log.add("user A", check["fulfill"], {"id": str(made)}, status, f"ship it: {shown}")
     return result(
         check,
         shipped,
+        gap="" if shipped or refused else gap,
         kind="broken-access-control",
         severity="high",
         title="An order is fulfilled without being paid",
@@ -293,28 +349,41 @@ def redeem_once(base: str, contract: dict[str, Any], check: dict[str, Any], log:
         if code is None:
             return result(check, False, gap="could not make the single-use code the check needs")
     times = int(check.get("times", 6))
-    wins: list[int | None] = []
+    name = check.get("success_field")
+    answers: list[tuple[int | None, Any]] = []
     lock = threading.Lock()
 
     def fire() -> None:
-        status, _, _ = call(
+        status, data, _ = call(
             base, check["redeem"], contract=contract, token=user["token"], body={"code": code} if code else {}
         )
         with lock:
-            wins.append(status)
+            answers.append((status, field(data, name)))
 
     threads = [threading.Thread(target=fire) for _ in range(times)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
-    good = sum(1 for status in wins if ok(status))
+    welcome = [said for status, said in answers if ok(status)]
+    good = sum(said is True for said in welcome) if name else len(welcome)
     log.add("user A", check["redeem"], {}, None, f"{times} at once; {good} succeeded")
-    if not good:
-        return result(check, False, gap="the one-time action did not work even once")
+    gap = ""
+    if name and not all(isinstance(said, bool) for said in welcome):
+        gap = f'the answer has no "{name}" that is true or false; name such a field as "success_field"'
+    elif not good:
+        gap = "the one-time action did not work even once"
+    elif good > 1 and not name:
+        gap = (
+            f"{good} of {times} answers were 200 OK, but that can also be a polite refusal; "
+            'add "success_field", a field that is true only when it worked'
+        )
+    elif good == 1 and (why := next((w for w in (no_answer(s) for s, _ in answers) if w), "")):
+        gap = f"some of the requests failed for another reason: {why}"
     return result(
         check,
-        good > 1,
+        good > 1 and not gap,
+        gap=gap,
         kind="race-condition",
         severity="high",
         title="A one-time action can be used more than once at the same instant",

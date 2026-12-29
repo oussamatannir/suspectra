@@ -33,12 +33,18 @@ CONTRACT = {
             "secret_field": "text",
             "read": {"method": "GET", "path": "/notes/{id}"},
         },
-        {"id": "admin-open", "type": "admin_only", "request": {"method": "GET", "path": "/admin/users"}},
+        {
+            "id": "admin-open",
+            "type": "admin_only",
+            "admin_text": "users",
+            "request": {"method": "GET", "path": "/admin/users"},
+        },
         {
             "id": "search-sqli",
             "type": "sql_search",
             "request": {"method": "GET", "path": "/search?q={q}"},
             "rows_field": "items",
+            "finds": "widget",
         },
         {
             "id": "pay-skip",
@@ -54,6 +60,7 @@ CONTRACT = {
             "setup": {"method": "POST", "path": "/coupons"},
             "code_field": "code",
             "redeem": {"method": "POST", "path": "/redeem"},
+            "success_field": "ok",
             "times": 8,
         },
     ],

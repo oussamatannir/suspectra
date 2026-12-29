@@ -30,7 +30,8 @@
       "request": {
         "method": "GET",
         "path": "/admin/users"
-      }
+      },
+      "admin_text": "users"
     },
     {
       "id": "search-sqli",
@@ -39,7 +40,8 @@
         "method": "GET",
         "path": "/search?q={q}"
       },
-      "rows_field": "items"
+      "rows_field": "items",
+      "finds": "widget"
     },
     {
       "id": "pay-skip",
@@ -67,7 +69,8 @@
         "method": "POST",
         "path": "/redeem"
       },
-      "times": 8
+      "times": 8,
+      "success_field": "ok"
     }
   ],
   "port": 3000,

@@ -1,11 +1,14 @@
 """The prober, run in-process against the fake shop. It must prove every hole and clear the fixed twin."""
 
 import json
+import shlex
+import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from threading import Lock, Thread
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -49,16 +52,18 @@ def test_a_closed_app_is_a_gap_not_a_pass():
 
 @contextmanager
 def app(answer: Callable[[str, str], tuple[int, Any]]) -> Iterator[str]:
-    """A tiny app: signing up always works, everything else is what `answer(method, path)` says."""
+    """A tiny app: signing up always works, everything else is what `answer(method, path)` says.
+    With a status of 302, the answer is the address to go to."""
 
     class Handler(BaseHTTPRequestHandler):
         def reply(self) -> None:
             self.rfile.read(int(self.headers.get("Content-Length") or 0))
-            status, data = (
-                (200, {"token": "t"}) if self.path == "/signup" else answer(self.command, self.path)
-            )
+            ready = self.path in ("/signup", "/health")
+            status, data = (200, {"token": "t"}) if ready else answer(self.command, self.path)
             body = data.encode() if isinstance(data, str) else json.dumps(data).encode()
             self.send_response(status)
+            if status == 302:
+                self.send_header("Location", str(data))
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -86,38 +91,183 @@ def one(answer: Callable[[str, str], tuple[int, Any]], **more: Any) -> tuple[boo
 
 
 SIGN_IN = "<html><h1>Please sign in</h1></html>"
+ADMIN = {"admin_text": "All users"}
 
 
-def test_a_sign_in_page_is_not_an_open_admin_page():
-    proven, gaps = one(lambda *_: (200, SIGN_IN), type="admin_only")
-    assert not proven
-    assert "admin_text" in gaps[0]  # a page alone does not tell, so it is not called fine either
-    assert one(lambda *_: (200, SIGN_IN), type="admin_only", admin_text="All users") == (False, [])
-    assert one(lambda *_: (200, "<h1>All users</h1>"), type="admin_only", admin_text="All users") == (
-        True,
-        [],
-    )
-    assert one(lambda *_: (200, {"error": "admins only"}), type="admin_only") == (False, [])
+@pytest.mark.parametrize(
+    ("answer", "more", "proven", "gap"),
+    [
+        ((200, "<h1>All users</h1>"), ADMIN, True, ""),
+        ((200, {"All users": ["a"]}), ADMIN, True, ""),
+        ((401, {}), {}, False, ""),
+        ((403, "no"), ADMIN, False, ""),
+        ((302, "/login?next=/admin"), ADMIN, False, ""),
+        ((302, "https://app.example/users/sign_in"), ADMIN, False, ""),
+        ((200, SIGN_IN), ADMIN | {"refused_text": "Please sign in"}, False, ""),
+        # Everything below shows nothing, so it is neither proven nor fine.
+        ((200, SIGN_IN), ADMIN, False, "refused_text"),
+        ((200, SIGN_IN), {}, False, "admin_text"),
+        ((200, {"message": "please sign in"}), {}, False, "admin_text"),
+        ((200, {"ok": False}), {}, False, "admin_text"),
+        ((200, []), {}, False, "admin_text"),
+        ((200, []), ADMIN, False, "neither"),
+        ((302, "/authors"), ADMIN, False, "answered 302"),
+        ((404, {}), ADMIN, False, "does not exist"),
+        ((500, {}), ADMIN, False, "crashed"),
+    ],
+)
+def test_an_admin_page_is_open_or_closed_only_when_the_answer_shows_it(answer, more, proven, gap):
+    (check,) = [c for c in CONTRACT["checks"] if c["type"] == "admin_only"]
+    plain = {k: v for k, v in check.items() if k != "admin_text"}
+    with app(lambda *_: answer) as base:
+        report = spar_probe.probe(base, {**CONTRACT, "checks": [plain | more]})
+    assert report["probed"][0]["proven"] is proven
+    assert bool(report["gaps"]) is bool(gap)
+    assert gap in "".join(report["gaps"])
 
 
-def search(replies: dict[str, int]) -> Callable[[str, str], tuple[int, Any]]:
-    """An app that answers by what is in the search word: the injection, a doubled quote, or a plain word."""
+def search(find: Callable[[str], int | None]) -> Callable[[str, str], tuple[int, Any]]:
+    """An app whose search finds `find(word)` rows. None stands for a crash."""
 
     def answer(_: str, path: str) -> tuple[int, Any]:
-        kind = "injection" if "OR" in path else "doubled" if "%27%27" in path else "plain"
-        return replies[kind], {"items": []}
+        found = find(parse_qs(urlsplit(path).query)["q"][0])
+        return (500, {"error": "x"}) if found is None else (200, {"items": [1] * found})
 
     return answer
 
 
-def test_a_server_error_alone_is_not_an_injection():
-    assert one(search({"plain": 200, "doubled": 200, "injection": 500}), type="sql_search") == (True, [])
-    proven, gaps = one(search({"plain": 200, "doubled": 500, "injection": 500}), type="sql_search")
-    assert not proven
-    assert "error" in gaps[0]
+def glued(rows: list[str], hide_errors: bool = False) -> Callable[[str], int | None]:
+    """A real hole: a real database with the search word glued into the query."""
+
+    def find(word: str) -> int | None:
+        db = sqlite3.connect(":memory:")
+        db.execute("CREATE TABLE products(name TEXT)")
+        db.executemany("INSERT INTO products VALUES (?)", [(row,) for row in rows])
+        try:
+            return len(db.execute(f"SELECT * FROM products WHERE name LIKE '%{word}%'").fetchall())
+        except sqlite3.Error:
+            return 0 if hide_errors else None
+        finally:
+            db.close()
+
+    return find
 
 
-@pytest.mark.parametrize("kind", ["owned_resource", "sql_search", "must_pay", "redeem_once"])
+def any_word(word: str) -> int:
+    """No database at all: it finds everything that shares any word with the search."""
+    return sum(bool(set(word.lower().split()) & set(text.split())) for text in ("this or that", "1 = 1 --"))
+
+
+def shell_like(word: str) -> int | None:
+    """No database either, but an open quote crashes it."""
+    try:
+        return len(shlex.split(word)) * 0
+    except ValueError:
+        return None
+
+
+@pytest.mark.parametrize(
+    ("find", "proven", "gap"),
+    [
+        (glued(["blue widget", "red gadget"]), True, ""),
+        (glued(["blue widget"], hide_errors=True), True, ""),
+        (glued([]), True, ""),  # an empty table, but the broken quote gives it away
+        (glued([], hide_errors=True), False, "found nothing"),
+        (any_word, False, "found nothing"),
+        (shell_like, False, "error"),
+        (lambda word: None if "'" in word else 1, False, "error"),
+        (lambda word: int("widget" in word), False, ""),
+    ],
+)
+def test_an_injection_is_proven_only_by_a_database_that_carries_it_out(find, proven, gap):
+    seen, gaps = one(search(find), type="sql_search")
+    assert seen is proven
+    assert bool(gaps) is bool(gap) and gap in "".join(gaps)
+
+
+def test_a_search_without_a_known_word_or_the_right_list_is_a_gap():
+    safe = search(lambda word: 0)
+    assert "finds" in one(safe, type="sql_search", finds=None)[1][0]
+    assert 'no list called "results"' in one(safe, type="sql_search", rows_field="results")[1][0]
+
+
+@pytest.mark.parametrize(
+    ("answer", "more", "proven", "gap"),
+    [
+        ((200, {"shipped": True}), {}, True, ""),
+        ((200, {"shipped": False}), {}, False, ""),
+        ((402, {}), {}, False, ""),
+        ((400, {"error": "not paid"}), {"refused_text": "not paid"}, False, ""),
+        ((400, {"error": "not paid"}), {}, False, "refused_text"),
+        ((200, {"state": "on its way"}), {}, False, 'no "shipped"'),
+        ((200, "sent"), {}, False, 'no "shipped"'),
+        ((200, {"shipped": "no"}), {}, False, 'no "shipped"'),
+        ((500, {}), {}, False, "crashed"),
+        ((401, {}), {}, False, "401"),
+    ],
+)
+def test_an_unpaid_order_is_judged_only_by_a_clear_answer(answer, more, proven, gap):
+    seen, gaps = one(
+        lambda _, path: (200, {"id": 1}) if path == "/orders" else answer, type="must_pay", **more
+    )
+    assert seen is proven
+    assert bool(gaps) is bool(gap) and gap in "".join(gaps)
+
+
+def redeem(*answers: tuple[int, Any]) -> Callable[[str, str], tuple[int, Any]]:
+    """The first request gets the first answer, and so on. The last answer goes to all the others."""
+    left = list(answers)
+    lock = Lock()
+
+    def answer(_: str, path: str) -> tuple[int, Any]:
+        if path == "/coupons":
+            return 200, {"code": "c"}
+        with lock:
+            return left.pop(0) if len(left) > 1 else left[0]
+
+    return answer
+
+
+@pytest.mark.parametrize(
+    ("answers", "field", "proven", "gap"),
+    [
+        ([(200, {"ok": True})], "ok", True, ""),
+        ([(200, {"ok": True}), (200, {"ok": False, "reason": "already used"})], "ok", False, ""),
+        ([(200, {"ok": True}), (409, {})], "ok", False, ""),
+        ([(200, {}), (409, {})], None, False, ""),
+        ([(200, {})], None, False, "success_field"),
+        ([(200, {"done": True})], "ok", False, 'no "ok"'),
+        ([(200, {"ok": True}), (500, {})], "ok", False, "crashed"),
+        ([(409, {})], "ok", False, "not work even once"),
+    ],
+)
+def test_a_polite_refusal_is_not_a_second_success(answers, field, proven, gap):
+    seen, gaps = one(redeem(*answers), type="redeem_once", success_field=field)
+    assert seen is proven
+    assert bool(gaps) is bool(gap) and gap in "".join(gaps)
+
+
+@pytest.mark.parametrize(("status", "gap"), [(403, False), (404, False), (401, True), (500, True)])
+def test_a_crash_for_the_other_user_is_not_a_refusal(status, gap):
+    kept: dict[str, Any] = {}
+    asked = []
+
+    def answer(method: str, path: str) -> tuple[int, Any]:
+        if path == "/notes":
+            return 200, {"id": 1}
+        asked.append(path)
+        return (200, kept) if len(asked) == 1 else (status, {})
+
+    real = spar_probe.secrets.token_hex
+    kept["text"] = "secret-" + "ab" * 8
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(spar_probe.secrets, "token_hex", lambda n: "ab" * n if n == 8 else real(n))
+        seen, gaps = one(answer, type="owned_resource")
+    assert not seen
+    assert bool(gaps) is gap
+
+
+@pytest.mark.parametrize("kind", ["owned_resource", "admin_only", "sql_search", "must_pay", "redeem_once"])
 def test_a_route_that_does_not_exist_is_a_gap_not_a_pass(kind):
     made = {"/notes", "/orders", "/coupons"}  # making things works, the route under test does not
     proven, gaps = one(
@@ -126,3 +276,7 @@ def test_a_route_that_does_not_exist_is_a_gap_not_a_pass(kind):
     )
     assert not proven
     assert gaps
+
+
+def test_every_check_type_is_covered_by_the_missing_route_test():
+    assert set(spar_probe.CHECKS) == {c["type"] for c in CONTRACT["checks"]}
