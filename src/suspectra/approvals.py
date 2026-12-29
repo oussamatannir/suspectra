@@ -83,14 +83,15 @@ class Approvals:
         entry = self.all().get(_key(skill))
         return None if entry is None else difference(entry.files, snapshot.files)
 
-    def check(self, place: str, entry: Approval) -> str:
-        """An empty string when the skill is still exactly what was approved."""
+    def check(self, place: str, entry: Approval) -> tuple[str, str]:
+        """What changed (empty when it is still what was approved), and what the approval never covered."""
         try:
             with take(Path(place), "skill") as snapshot:
                 unread = [f"cannot be read: {line}" for line in snapshot.unread[:1]]
-                return "; ".join([*filter(None, [str(difference(entry.files, snapshot.files))]), *unread])
+                changes = "; ".join([*filter(None, [str(difference(entry.files, snapshot.files))]), *unread])
+                return changes, "; ".join(snapshot.left_out)
         except IntakeError as error:
-            return str(error)
+            return str(error), ""
 
 
 def _key(skill: Path) -> str:

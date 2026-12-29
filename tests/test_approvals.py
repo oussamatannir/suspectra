@@ -44,6 +44,15 @@ def test_a_payload_in_a_file_for_scanners_changes_the_approval(write):
     assert found.message == "changed: .semgrepignore"
 
 
+def test_what_an_approval_never_covered_is_repeated(write):
+    folder = write({"SKILL.md": "one", ".git/description": "a"})
+    run("approve", folder)
+    write({".git/description": "b"})
+    result = run("approved")
+    assert result.exit_code == 0
+    assert "not part of the approval: .git" in result.stdout
+
+
 def test_it_does_not_say_exactly_when_something_could_not_be_read(write, monkeypatch):
     monkeypatch.setattr("suspectra.snapshot.MAX_FILE_BYTES", 5)
     folder = write({"SKILL.md": "one"})

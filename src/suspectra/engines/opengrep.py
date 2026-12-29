@@ -1,5 +1,6 @@
 import hashlib
-from pathlib import Path
+import re
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from suspectra import pins
@@ -18,8 +19,16 @@ UNREAD = {
     *(".java", ".jsp", ".kt", ".kts", ".scala", ".groovy", ".php", ".rb", ".erb", ".go", ".rs", ".swift"),
     *(".c", ".cc", ".cpp", ".cxx", ".m", ".mm", ".cs", ".cshtml", ".vb", ".fs", ".dart", ".lua", ".pl"),
     *(".pm", ".ex", ".exs", ".erl", ".clj", ".hs", ".r", ".jl", ".vue", ".svelte", ".ejs", ".sol"),
+    *(".phtml", ".php5", ".php7", ".asp", ".aspx", ".ipynb", ".hta"),
 }
 SCRIPTS = {".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".vbs", ".applescript"}
+PAGES = {".html", ".htm", ".xhtml"}
+# A script written inside a page. Blocks of data, such as application/ld+json, are not scripts.
+IN_A_PAGE = re.compile(
+    rb"<script(?![^>]{0,2000}(?:\bsrc\s*=|\btype\s*=\s*[\"']?(?:application/(?:ld\+)?json|text/template)))"
+    rb"[^>]{0,2000}>\s*[^\s<]|\son[a-z]{3,20}\s*=\s*[\"']|javascript:",
+    re.I,
+)
 BATCH = 100
 
 
@@ -54,12 +63,31 @@ def parse(answer: Any, job: Job) -> tuple[Answer, set[str]]:
     return result, {job.relative(p) for p in answer["paths"]["scanned"]}
 
 
+def _nameless(snapshot: Snapshot) -> tuple[int, int, int]:
+    """Code that the name of the file does not show: scripts inside pages, programs, shell scripts. For a
+    skill other engines read every file, and the sealed box runs such programs."""
+    if snapshot.mode == "skill":
+        return 0, 0, 0
+    pages = sum(
+        bool(IN_A_PAGE.search(snapshot.place(path).read_bytes())) for path in snapshot.with_suffix(PAGES)
+    )
+    programs = shell = 0
+    for path in snapshot.files:
+        if not PurePosixPath(path).suffix:
+            with snapshot.place(path).open("rb") as file:
+                first = file.readline(200)
+            if first.startswith(b"#!"):
+                in_shell = bool(re.search(rb"\b(?:ba|z|da|k)?sh\b", first))
+                shell, programs = shell + in_shell, programs + (not in_shell)
+    return pages, programs, shell
+
+
 class Opengrep(Engine):
     pin = pins.OPENGREP
-    revision = 2
+    revision = 3
 
     def not_needed(self, snapshot: Snapshot) -> str:
-        if snapshot.with_suffix(self._suffixes(snapshot) | UNREAD | SCRIPTS):
+        if snapshot.with_suffix(self._suffixes(snapshot) | UNREAD | SCRIPTS) or any(_nameless(snapshot)):
             return ""
         return "no code in a language our rules cover"
 
@@ -78,6 +106,16 @@ class Opengrep(Engine):
                     f"{number} {kind} {files} not read for risky code (our rules do not know that language)"
                 )
                 (seen.notes if kind in minor else seen.gaps).append(line)
+        pages, programs, shell = _nameless(snapshot)
+        if pages:
+            seen.gaps.append(
+                f"{pages} web pages have scripts inside them, which were not read for risky code"
+            )
+        if programs:
+            seen.gaps.append(f"{programs} programs without a file ending were not read for risky code")
+        if shell:
+            line = f"{shell} shell scripts without a file ending were not read for risky code"
+            (seen.notes if minor else seen.gaps).append(line)
 
     def _rules(self, job: Job) -> list[Path]:
         # The malicious-code rules flag things that are normal in your own project, so only skills get them.

@@ -123,6 +123,28 @@ def test_code_in_other_languages_is_not_called_checked(write):
     ]
 
 
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("a.phtml", "<?php"),
+        ("index.html", "<script>\neval(location.hash.slice(1))</script>"),
+        ("index.htm", '<img src=x onerror="run()">'),
+        ("tool", "#!/usr/bin/env python3\nx = 1"),
+        ("a.ipynb", "{}"),
+    ],
+)
+def test_code_that_hides_behind_a_name_is_said(write, name, text):
+    _, engine = check(write({"a.py": "x = 1", name: text}), Opengrep())
+    assert engine.status is Status.PARTLY
+    assert "not read for risky code" in engine.reasons[0]
+
+
+def test_an_ordinary_page_and_an_ordinary_file_are_fine(write):
+    page = '<script src="a.js"></script><script type="application/ld+json">{}</script><p>on time = "x"</p>'
+    _, engine = check(write({"a.py": "x = 1", "index.html": page, "LICENSE": "x"}), Opengrep())
+    assert engine.status is Status.CHECKED, engine.reasons
+
+
 def test_a_helper_script_beside_an_app_is_only_a_note(write):
     _, engine = check(write({"a.py": "x = 1", "deploy.sh": "ls"}), Opengrep())
     assert engine.status is Status.CHECKED

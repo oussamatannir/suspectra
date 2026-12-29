@@ -185,12 +185,14 @@ def approved() -> None:
         print("You have not approved any skills yet.")
     different = False
     for place, entry in entries.items():
-        problem = approvals.check(place, entry)
+        problem, left_out = approvals.check(place, entry)
         different = different or bool(problem)
         state = Text("CHANGED  ", "bold red") if problem else Text("same     ", "green")
         screen.print(state + Text(clean(place, 1000)))
         if problem:
             screen.print(Text(f"         {clean(problem, 600)}"))
+        if left_out:
+            screen.print(Text(f"         not part of the approval: {clean(left_out, 600)}", "yellow"))
     if different:
         raise typer.Exit(1)
 

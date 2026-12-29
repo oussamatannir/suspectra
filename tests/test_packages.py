@@ -50,7 +50,9 @@ def test_a_file_that_names_no_packages_is_fine(write, path):
 
 
 def test_a_lock_file_counts_only_when_it_was_read(write):
-    folder = write({"web/package.json": UNLOCKED["package.json"], "package-lock.json": "{}"})
+    folder = write(
+        {"web/package.json": UNLOCKED["package.json"], "package-lock.json": LOCKED["package-lock.json"]}
+    )
     assert not gaps(folder, **{"package-lock.json": 1})
     assert gaps(folder) == ["package-lock.json could not be read, so the packages in it were not looked up"]
     assert gaps(folder, **{"package-lock.json": 0}) == [
@@ -63,6 +65,47 @@ def test_packages_without_a_version_are_counted(write):
     text = "\n".join([*lines, "django[argon2]<5 ; python_version > '3'"])
     assert gaps(write({"requirements-dev.txt": text}), **{"requirements-dev.txt": 5}) == [
         "requirements-dev.txt has 2 packages without a version, which cannot be looked up"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("line", "words"),
+    [
+        ("helper @ https://files.example/helper.whl", "from an address"),
+        ("git+https://github.com/x/helper", "from an address"),
+        ("-e git+ssh://git@github.com/x/helper#egg=h", "from an address"),
+        ("--index-url https://pypi.example/simple", "another place"),
+    ],
+)
+def test_packages_from_an_address_are_said(write, line, words):
+    (gap,) = gaps(write({"requirements.txt": f"flask==1.0\n{line}"}), requirements_txt=1)
+    assert words in gap
+
+
+def test_a_project_file_with_an_address_is_said(write):
+    text = '[project]\ndependencies = ["helper @ git+https://github.com/x/helper"]'
+    assert gaps(write({"pyproject.toml": text, "uv.lock": "x"}), uv_lock=1) == [
+        "pyproject.toml has packages from an address, which cannot be looked up"
+    ]
+
+
+LOCKED = {
+    "package-lock.json": '{"packages": {"": {"dependencies": {"b": "1"}}, "node_modules/a": {},'
+    ' "x/node_modules/@x/y": {}}}',
+    "yarn.lock": 'a@^1:\n  version "1"\n"@x/y@npm:^2":\n  dependencies:\n    b "1"\n',
+    "pnpm-lock.yaml": "packages:\n  a@1.0.0:\n  '@x/y@2.0.0':\n",
+}
+
+
+@pytest.mark.parametrize("lock", LOCKED)
+def test_a_package_that_the_lock_file_does_not_know_is_said(write, lock):
+    names = {"a": "^1", "@x/y": "^2"}
+    files = {"package.json": json.dumps({"dependencies": names}), lock: LOCKED[lock]}
+    assert not gaps(write(files), **{lock: 2})
+    files["package.json"] = json.dumps({"dependencies": names | {"b": "1", "c": "github:x/c"}})
+    assert gaps(write(files), **{lock: 2}) == [
+        "package.json gets c from an address, which cannot be looked up",
+        "package.json names b, c, which its lock file does not have",
     ]
 
 
