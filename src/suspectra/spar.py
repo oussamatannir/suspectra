@@ -43,6 +43,8 @@ DB_HOST, APP_HOST = "db", "app"
 DEFAULT_DB_IMAGE = "postgres:16-alpine"
 APP_SECONDS = 420  # building and running the app, the database and the prober, all together
 OFFICIAL_SYNTAX = re.compile(r"docker/dockerfile(?::[\w.-]+)?(?:@sha256:[0-9a-f]{64})?")
+ADDS = re.compile(r"(?i)\s*(?:ONBUILD\s+)?ADD\b")
+HALF_A_WORD = re.compile(r"(?i)\s*(?:(?:ONBUILD\s+)?(?:A|AD|ADD)|O|ON|ONB|ONBU|ONBUI|ONBUIL)\\+\s*$")
 REMOVE_NETWORK = ("network", "rm", "--force")
 KNOWN_KINDS = {k.value for k in Kind}
 
@@ -188,23 +190,13 @@ def read_contract(folder: Path) -> dict[str, Any]:
 
 
 def _refuse_outside_help(dockerfile: str) -> None:
-    """Docker itself carries out some lines, outside the closed network. A line may also be split over
-    several rows, so both the rows and the joined lines are looked at."""
-    lines, whole = dockerfile.splitlines(), ""
-    joined = []
-    for line in lines:
-        if whole and (not line.strip() or line.lstrip().startswith("#")):
-            continue  # Docker drops these in the middle of a split line
-        whole += line
-        if whole.rstrip().endswith("\\"):
-            whole = whole.rstrip()[:-1]
-            continue
-        joined.append(whole)
-        whole = ""
-    if any(re.match(r"(?i)\s*(?:ONBUILD\s+)?ADD\b", line) for line in [*lines, *joined, whole]):
+    """Docker itself carries out some lines, outside the closed network. Every row is looked at by itself, so
+    it does not matter how Docker joins rows, and a row that holds only the start of ADD is refused too."""
+    lines = dockerfile.splitlines()
+    if any(ADDS.match(line) or HALF_A_WORD.match(line) for line in lines):
         raise IntakeError(
-            "The Dockerfile uses ADD, which can fetch an address from outside the closed network. "
-            "Use COPY for files of the app."
+            "The Dockerfile uses ADD, or splits a word where ADD could hide. ADD can fetch an address from "
+            "outside the closed network. Use COPY for files of the app."
         )
     for line in lines:
         setting = re.match(r"(?i)\s*(?:#|//)\s*(syntax|escape)\s*=\s*(.*?)\s*$", line)

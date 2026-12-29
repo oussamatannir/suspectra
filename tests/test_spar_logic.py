@@ -116,7 +116,10 @@ ADMIN = {"admin_text": "All users"}
         ((500, {}), ADMIN, False, "crashed"),
     ],
 )
-def test_an_admin_page_is_open_or_closed_only_when_the_answer_shows_it(answer, more, proven, gap):
+def test_an_admin_page_is_open_or_closed_only_when_the_answer_shows_it(
+    monkeypatch, answer, more, proven, gap
+):
+    monkeypatch.setattr(spar_probe, "token_works", lambda *_: True)
     (check,) = [c for c in CONTRACT["checks"] if c["type"] == "admin_only"]
     plain = {k: v for k, v in check.items() if k != "admin_text"}
     with app(lambda *_: answer) as base:
@@ -124,6 +127,17 @@ def test_an_admin_page_is_open_or_closed_only_when_the_answer_shows_it(answer, m
     assert report["probed"][0]["proven"] is proven
     assert bool(report["gaps"]) is bool(gap)
     assert gap in "".join(report["gaps"])
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_refusal_counts_only_when_the_user_was_signed_in(status):
+    """The page is open to every signed-in user. With the wrong header everybody is a guest."""
+    with running("holes") as base:
+        checks = [c for c in CONTRACT["checks"] if c["type"] in ("admin_only", "owned_resource")]
+        report = spar_probe.probe(base, {**CONTRACT, "auth_header": "X-Wrong", "checks": checks})
+    assert report["gaps"]
+    _, gaps = one(lambda *_: (status, {}), type="admin_only")
+    assert "same answer as a guest" in gaps[0]
 
 
 def search(find: Callable[[str], int | None]) -> Callable[[str, str], tuple[int, Any]]:
@@ -136,7 +150,9 @@ def search(find: Callable[[str], int | None]) -> Callable[[str, str], tuple[int,
     return answer
 
 
-def glued(rows: list[str], hide_errors: bool = False) -> Callable[[str], int | None]:
+def glued(
+    rows: list[str], hide_errors: bool = False, where: str = "name LIKE '%{}%'"
+) -> Callable[[str], int | None]:
     """A real hole: a real database with the search word glued into the query."""
 
     def find(word: str) -> int | None:
@@ -144,7 +160,7 @@ def glued(rows: list[str], hide_errors: bool = False) -> Callable[[str], int | N
         db.execute("CREATE TABLE products(name TEXT)")
         db.executemany("INSERT INTO products VALUES (?)", [(row,) for row in rows])
         try:
-            return len(db.execute(f"SELECT * FROM products WHERE name LIKE '%{word}%'").fetchall())
+            return len(db.execute(f"SELECT * FROM products WHERE {where.replace('{}', word)}").fetchall())
         except sqlite3.Error:
             return 0 if hide_errors else None
         finally:
@@ -171,6 +187,9 @@ def shell_like(word: str) -> int | None:
     [
         (glued(["blue widget", "red gadget"]), True, ""),
         (glued(["blue widget"], hide_errors=True), True, ""),
+        (glued(["blue widget"], True, "(name LIKE '%{}%' OR name LIKE '%{}%')"), True, ""),
+        (glued(["blue widget"], True, "((name LIKE '%{}%') AND length(name) > 1)"), True, ""),
+        (lambda word: int("widget" in "".join(filter(str.isalnum, word))), False, ""),  # drops the signs
         (glued([]), True, ""),  # an empty table, but the broken quote gives it away
         (glued([], hide_errors=True), False, "found nothing"),
         (any_word, False, "found nothing"),
@@ -199,6 +218,8 @@ def test_a_search_without_a_known_word_or_the_right_list_is_a_gap():
         ((402, {}), {}, False, ""),
         ((400, {"error": "not paid"}), {"refused_text": "not paid"}, False, ""),
         ((400, {"error": "not paid"}), {}, False, "refused_text"),
+        ((403, {"error": "bad token"}), {}, False, "refused_text"),
+        ((403, {"error": "not paid"}), {"refused_text": "not paid"}, False, ""),
         ((200, {"state": "on its way"}), {}, False, 'no "shipped"'),
         ((200, "sent"), {}, False, 'no "shipped"'),
         ((200, {"shipped": "no"}), {}, False, 'no "shipped"'),

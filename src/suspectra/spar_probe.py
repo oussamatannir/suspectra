@@ -195,9 +195,26 @@ def _refused(contract: dict[str, Any], check: dict[str, Any], status: int | None
     return status is not None and 300 <= status < 400 and (known or bool(SIGN_IN.search(where)))
 
 
+def token_works(base: str, contract: dict[str, Any], token: str, log: Log) -> bool:
+    """Is a signed-in user treated differently from a guest anywhere? Without that, the contract may name the
+    wrong field or header, and then every request was only a guest's."""
+    for check in contract["checks"]:
+        spec = check.get("create") or check.get("order")
+        if not spec:
+            continue
+        body = {check.get("secret_field", "text"): "hello", "item": "widget"}
+        known, _, _ = call(base, spec, contract=contract, token=token, body=body)
+        guest, _, _ = call(base, spec, contract=contract, body=body, follow=False)
+        log.add("user A", spec, {}, known, "does signing in work?")
+        log.add("a guest", spec, {}, guest, "the same without signing in")
+        if ok(known) and guest is not None and (guest in (401, 403) or 300 <= guest < 400):
+            return True
+    return False
+
+
 def admin_only(base: str, contract: dict[str, Any], check: dict[str, Any], log: Log) -> dict[str, Any]:
     """An admin-only route is called with no sign-in and as an ordinary user. Neither may see it."""
-    worst, unclear = False, ""
+    worst, unclear, answers = False, "", []
     for who, token in (("a guest", None), ("an ordinary user", None)):
         if who == "an ordinary user":
             user = make_user(base, contract, "user A", log)
@@ -216,6 +233,15 @@ def admin_only(base: str, contract: dict[str, Any], check: dict[str, Any], log: 
         note = "reached admin data" if reached else "refused" if refused else "unclear"
         log.add(who, check["request"], {}, status, note)
         worst = worst or reached
+        answers.append((status, to, refused))
+        if token and not worst and refused and answers[0] == answers[-1]:
+            # The same no as for a guest: was this user signed in at all?
+            unclear = unclear or (
+                ""
+                if token_works(base, contract, token, log)
+                else "the signed-in user got the same answer as a guest, so signing in may not have worked; "
+                'check "auth_header" and "token_field", and add an "owned_resource" check, which shows it'
+            )
     return result(
         check,
         worst,
@@ -226,6 +252,20 @@ def admin_only(base: str, contract: dict[str, Any], check: dict[str, Any], log: 
         detail="A request with no admin sign-in was answered with the admin data.",
         advice="Require an admin check on this route, not only a hidden link.",
     )
+
+
+def _joined(known: str, search: Any) -> str:
+    """Cut the word in two and let the database join it again. This also works inside brackets, and when
+    the app hides that a query broke. The control has the same letters
+    and signs in an order that joins nothing."""
+    middle = len(known) // 2
+    one, two = known[:middle], known[middle:]
+    for sign in ("||", " ", "+"):  # PostgreSQL and SQLite, MySQL, SQL Server
+        _, found = search(f"{one}'{sign}'{two}", "a word cut in two that only a database can join")
+        if found:
+            _, also = search(f"{one}{sign}''{two}", "the same signs in an order that joins nothing")
+            return "" if also else "The search joined a word that was cut in two with database signs"
+    return ""
 
 
 def sql_search(base: str, contract: dict[str, Any], check: dict[str, Any], log: Log) -> dict[str, Any]:
@@ -265,15 +305,21 @@ def sql_search(base: str, contract: dict[str, Any], check: dict[str, Any], log: 
     if base_rows is None:
         where = f'has no list called "{name}"' if name else "is not a list"
         return nothing(f'the answer {where}; name the list of results as "rows_field"')
-    differs, statuses = [], []
-    for _ in range(2):  # twice, with new words, so that one lucky match proves nothing
-        same, other = secrets.token_hex(4), secrets.token_hex(4)
-        true_status, true_rows = search(f"{word}' OR '{same}'='{same}' -- ", "a condition that is true")
-        false_status, false_rows = search(f"{word}' OR '{same}'='{other}' -- ", "one that is false")
-        statuses += [true_status, false_status]
-        differs.append(ok(true_status) and ok(false_status) and (true_rows or 0) > (false_rows or 0))
-    if all(differs):
-        return hole("The search carried out a condition that was hidden in the search word")
+    lucky, statuses = False, []
+    for closing in (f"{word}'", f"{word}')", "0"):  # text, text inside brackets, a number
+        differs = []
+        for _ in range(2):  # twice, with new words, so that one lucky match proves nothing
+            same, other = secrets.token_hex(4), secrets.token_hex(4)
+            true_status, true_rows = search(f"{closing} OR '{same}'='{same}' -- ", "a condition that is true")
+            false_status, false_rows = search(f"{closing} OR '{same}'='{other}' -- ", "one that is false")
+            statuses += [true_status, false_status]
+            differs.append(ok(true_status) and ok(false_status) and (true_rows or 0) > (false_rows or 0))
+        if all(differs):
+            return hole("The search carried out a condition that was hidden in the search word")
+        lucky = lucky or any(differs)
+    known = str(check.get("finds") or "")
+    if len(known) > 1 and (how := _joined(known, search)):
+        return hole(how)
     quote_status, _ = search(f"{word}'", "a single quote")
     if quote_status is not None and quote_status >= 500:
         # A doubled quote is harmless in a query, and " -- " hides the rest of it. When only the open quote
@@ -283,14 +329,13 @@ def sql_search(base: str, contract: dict[str, Any], check: dict[str, Any], log: 
         if ok(doubled) and ok(closed):
             return hole("A single quote broke the query, and hiding the rest of the query repaired it")
         return nothing("the search answers a quote with an error; look at it yourself")
-    if any(differs) or not all(ok(status) for status in [*statuses, quote_status]):
+    if lucky or not all(ok(status) for status in [*statuses, quote_status]):
         return nothing("the search did not give a clear answer to the test words; look at it yourself")
-    known = check.get("finds")
     if not known:
         return nothing(
             'add "finds", a word that finds something, so an empty list is not taken for a safe one'
         )
-    _, found = search(str(known), "a word that must find something")
+    _, found = search(known, "a word that must find something")
     if not found:
         return nothing(f'the word "{known}" found nothing, so the check says nothing')
     return result(check, False)
@@ -314,9 +359,7 @@ def must_pay(base: str, contract: dict[str, Any], check: dict[str, Any], log: Lo
     name = check.get("paid_check", "shipped")
     said = field(data, name)
     shipped = ok(status) and said is True
-    refused = (
-        status in (402, 403, 409) or (ok(status) and said is False) or holds(data, check.get("refused_text"))
-    )
+    refused = status in (402, 409) or (ok(status) and said is False) or holds(data, check.get("refused_text"))
     gap = no_answer(status)
     if ok(status) and not isinstance(said, bool):
         gap = f'the answer has no "{name}" that is true or false; name such a field as "paid_check"'

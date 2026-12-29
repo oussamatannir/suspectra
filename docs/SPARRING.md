@@ -9,7 +9,7 @@ the prober can reach it. The containers, the network and the built image are rem
 Docker 28 or newer.
 
 **Building is less closed than running, so only spar with a Dockerfile you trust.** Docker downloads the images
-that `FROM`, `COPY --from` and Docker's own `# syntax=` line name. The commands inside the build have no
+that `FROM`, `COPY --from`, `RUN --mount=…,from=` and Docker's own `# syntax=` line name. The commands inside the build have no
 internet.
 
 ## What the folder needs
@@ -65,13 +65,20 @@ Suspectra what a yes and a no look like in your app. Without them it says "not c
 | Field | For | Meaning |
 | --- | --- | --- |
 | `admin_text` | `admin_only` | words that only the admin page contains. Needed to prove the hole |
-| `refused_text` | `admin_only`, `must_pay` | words of the refusal, when it is not a 401, 402, 403 or 409 |
+| `refused_text` | `admin_only`, `must_pay` | words of the refusal, when the status does not say it: not 401 or 403 for `admin_only`, not 402 or 409 for `must_pay` |
 | `rows_field` | `sql_search` | the list of results inside the answer |
 | `finds` | `sql_search` | a word that finds something. Needed to pass, because an empty list proves nothing |
 | `paid_check` | `must_pay` | a field that is true when the order went through (default `shipped`) |
 | `success_field` | `redeem_once` | a field that is true only when the code was accepted. Needed to prove the hole |
 | `code_field`, `times` | `redeem_once` | where the new code is in the answer, and how many uses at once (2 to 50) |
 | `id_field`, `secret_field` | the others | where the number of the new item is, and the field for the private text |
+
+`admin_only` also has to know that the ordinary user was really signed in. When that user gets the same refusal as
+a guest, Suspectra tries the `create` or `order` route of another check with and without signing in. So keep an
+`owned_resource` or `must_pay` check in the file.
+
+`sql_search` tries text, text inside brackets and numbers, in the forms PostgreSQL, SQLite, MySQL and SQL Server
+use. Only SQLite was tried in the tests. It is not a full SQL injection test.
 
 A check passes only when the app clearly said no. A missing page, a crash or an unclear answer is reported as
 "not checked".

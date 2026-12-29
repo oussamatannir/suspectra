@@ -41,7 +41,8 @@ report has no scripts and loads nothing from the internet, so it is safe to open
 
 The app's folder needs a `suspectra.json` describing its routes and a `Dockerfile` you trust. Tell Suspectra
 what a yes and a no look like in the app, or it cannot decide: `admin_text` and `refused_text` for `admin_only`,
-`finds` and `rows_field` for `sql_search`, `paid_check` for `must_pay`, `success_field` for `redeem_once`. The
+`finds` and `rows_field` for `sql_search`, `paid_check` for `must_pay`, `success_field` for `redeem_once`. Next to
+`admin_only`, keep an `owned_resource` check: it shows that signing in works. The
 full list is in `docs/SPARRING.md`. Without Docker,
 `spar_app` and the sealed box do nothing rather than guessing — a missing check is reported as
 "not checked", never as "safe".
