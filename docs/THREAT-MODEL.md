@@ -90,7 +90,7 @@ outside the box or the sparring sandbox.
 
 - A sealed run shows what a script did **this time**; code can detect a sandbox and behave. A clean run is
   reported as "nothing seen", never as "safe".
-- The box and the sparring network were tested with Docker Desktop on Windows, not yet on Linux or macOS.
+- The box and the sparring network were tested with Docker Desktop on Windows and with Docker on Linux, not on macOS.
 - Suspectra asks the user's own Docker program which address it listens on, with the user's real home folder.
   Only that address is passed on to the later Docker commands.
 - Blanks such as `<file>` in a command are filled in before it runs. Because ordinary code can look like a blank,
