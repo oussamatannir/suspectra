@@ -37,8 +37,8 @@ with the same alarms; since then a skill whose scripts or commands were not run 
 | Flagged medium or higher | 12 |
 | Flagged high or higher | 7 |
 | Flagged medium or higher if Suspectra did not rate everyday findings lower | 25 |
-| Not fully checked | 31 |
-| ... of those, only because their scripts and commands were not run | 23 |
+| Not fully checked | 29 |
+| ... of those, only because their scripts and commands were not run | 21 |
 
 What this does and does not show:
 

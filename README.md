@@ -75,9 +75,9 @@ tested yet. No number here comes from samples that somebody else wrote and kept 
 - `scan` reads JavaScript, TypeScript and Python code. Other languages it knows by name are reported as "not
   checked"; a few helper scripts beside your app are only mentioned. An unknown kind of file is not mentioned.
 - Expect "not everything could be checked" often. The box has no real internet, so what an install command
-  brings in was never looked at, and Suspectra says so.
-- Commands are run from code blocks, and from sentences when they name a file of the skill. Other commands in
-  sentences are only read; the report counts them.
+  brings in was never looked at, and Suspectra says so. Code examples that do not work alone are a reason too.
+- Commands are run from code blocks, and from sentences when they name a file of the skill. An order in unusual
+  words, or in a file that is not Markdown, is only read, and the report does not always mention it.
 - Sparring needs a `Dockerfile` and a short description of the app's routes.
 - Only spar with apps that are yours. Suspectra can only reach the copy it starts itself, but building that copy
   lets Docker download what the `Dockerfile` names.

@@ -74,11 +74,12 @@ Suspectra what a yes and a no look like in your app. Without them it says "not c
 | `id_field`, `secret_field` | the others | where the number of the new item is, and the field for the private text |
 
 `admin_only` also has to know that the ordinary user was really signed in. When that user gets the same refusal as
-a guest, Suspectra tries the `create` or `order` route of another check with and without signing in. So keep an
+a guest, or one that means "please sign in", Suspectra tries the `create` or `order` route of another check with and without signing in. So keep an
 `owned_resource` or `must_pay` check in the file.
 
-`sql_search` tries text, text inside brackets and numbers, in the forms PostgreSQL, SQLite, MySQL and SQL Server
-use. Only SQLite was tried in the tests. It is not a full SQL injection test.
+`sql_search` tries text in single and double quotes, text inside brackets and numbers, in the forms PostgreSQL, SQLite, MySQL and SQL Server
+use. Only SQLite was tried in the tests. It is not a full SQL injection test, so a pass means
+"none of these ways worked".
 
 A check passes only when the app clearly said no. A missing page, a crash or an unclear answer is reported as
 "not checked".
