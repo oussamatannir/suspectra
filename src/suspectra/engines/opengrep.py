@@ -25,8 +25,8 @@ SCRIPTS = {".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".vbs", ".applescript
 PAGES = {".html", ".htm", ".xhtml"}
 # A script written inside a page. Blocks of data, such as application/ld+json, are not scripts.
 IN_A_PAGE = re.compile(
-    rb"<script(?![^>]{0,2000}(?:\bsrc\s*=|\btype\s*=\s*[\"']?(?:application/(?:ld\+)?json|text/template)))"
-    rb"[^>]{0,2000}>\s*[^\s<]|\son[a-z]{3,20}\s*=\s*[\"']|javascript:",
+    rb"<script(?![^<>]{0,2000}(?:\bsrc\s*=|\btype\s*=\s*[\"']?(?:application/(?:ld\+)?json|text/template)))"
+    rb"[^<>]{0,2000}>\s*[^\s<]|\son[a-z]{3,20}\s*=\s*[\"']|javascript:",
     re.I,
 )
 BATCH = 100

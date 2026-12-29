@@ -137,7 +137,10 @@ def test_a_refusal_counts_only_when_the_user_was_signed_in(status):
         report = spar_probe.probe(base, {**CONTRACT, "auth_header": "X-Wrong", "checks": checks})
     assert report["gaps"]
     _, gaps = one(lambda *_: (status, {}), type="admin_only")
-    assert "same answer as a guest" in gaps[0]
+    assert "refused like a guest" in gaps[0]
+    turns = iter([403, 401])  # a guest gets another refusal than somebody with a wrong token
+    _, gaps = one(lambda _, path: (next(turns), {}) if "admin" in path else (401, {}), type="admin_only")
+    assert "refused like a guest" in gaps[0]
 
 
 def search(find: Callable[[str], int | None]) -> Callable[[str, str], tuple[int, Any]]:
@@ -189,6 +192,7 @@ def shell_like(word: str) -> int | None:
         (glued(["blue widget"], hide_errors=True), True, ""),
         (glued(["blue widget"], True, "(name LIKE '%{}%' OR name LIKE '%{}%')"), True, ""),
         (glued(["blue widget"], True, "((name LIKE '%{}%') AND length(name) > 1)"), True, ""),
+        (glued(["blue widget"], True, 'name LIKE "%{}%"'), True, ""),
         (lambda word: int("widget" in "".join(filter(str.isalnum, word))), False, ""),  # drops the signs
         (glued([]), True, ""),  # an empty table, but the broken quote gives it away
         (glued([], hide_errors=True), False, "found nothing"),

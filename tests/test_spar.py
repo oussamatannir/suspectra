@@ -159,6 +159,7 @@ def test_a_build_that_would_fetch_from_outside_is_refused(tmp_path, dockerfile):
     "dockerfile",
     [
         "# syntax=docker/dockerfile:1.7\n" + FROM + "COPY . /app\nRUN echo ADD \\\n  && true",
+        FROM + "RUN apt-get update && \\\nadd-apt-repository x",
         "# An address: http://a.example\r\n" + FROM.replace("\n", "\r\n") + "COPY add.js ./\r\n",
     ],
 )

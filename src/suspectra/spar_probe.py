@@ -234,12 +234,12 @@ def admin_only(base: str, contract: dict[str, Any], check: dict[str, Any], log: 
         log.add(who, check["request"], {}, status, note)
         worst = worst or reached
         answers.append((status, to, refused))
-        if token and not worst and refused and answers[0] == answers[-1]:
-            # The same no as for a guest: was this user signed in at all?
+        if token and not worst and refused and (answers[0] == answers[-1] or status != 403):
+            # The same no as for a guest, or "please sign in": was this user signed in at all?
             unclear = unclear or (
                 ""
                 if token_works(base, contract, token, log)
-                else "the signed-in user got the same answer as a guest, so signing in may not have worked; "
+                else "the signed-in user was refused like a guest, so signing in may not have worked; "
                 'check "auth_header" and "token_field", and add an "owned_resource" check, which shows it'
             )
     return result(
@@ -256,14 +256,18 @@ def admin_only(base: str, contract: dict[str, Any], check: dict[str, Any], log: 
 
 def _joined(known: str, search: Any) -> str:
     """Cut the word in two and let the database join it again. This also works inside brackets, and when
-    the app hides that a query broke. The control has the same letters
-    and signs in an order that joins nothing."""
+    the app hides that a query broke. The control has the same letters and
+    signs in an order that joins nothing."""
     middle = len(known) // 2
     one, two = known[:middle], known[middle:]
-    for sign in ("||", " ", "+"):  # PostgreSQL and SQLite, MySQL, SQL Server
-        _, found = search(f"{one}'{sign}'{two}", "a word cut in two that only a database can join")
+    signs = ("||", " ", "+")  # PostgreSQL and SQLite, MySQL, SQL Server
+    for quote, sign in ((quote, sign) for quote in "'\"" for sign in signs):
+        joined = f"{one}{quote}{sign}{quote}{two}"
+        _, found = search(joined, "a word cut in two that only a database can join")
         if found:
-            _, also = search(f"{one}{sign}''{two}", "the same signs in an order that joins nothing")
+            _, also = search(
+                f"{one}{sign}{quote}{quote}{two}", "the same signs in an order that joins nothing"
+            )
             return "" if also else "The search joined a word that was cut in two with database signs"
     return ""
 
@@ -306,7 +310,8 @@ def sql_search(base: str, contract: dict[str, Any], check: dict[str, Any], log: 
         where = f'has no list called "{name}"' if name else "is not a list"
         return nothing(f'the answer {where}; name the list of results as "rows_field"')
     lucky, statuses = False, []
-    for closing in (f"{word}'", f"{word}')", "0"):  # text, text inside brackets, a number
+    # Text, text inside brackets, both once more with double quotes, and a number.
+    for closing in (f"{word}'", f"{word}')", f'{word}"', f'{word}")', "0"):
         differs = []
         for _ in range(2):  # twice, with new words, so that one lucky match proves nothing
             same, other = secrets.token_hex(4), secrets.token_hex(4)
