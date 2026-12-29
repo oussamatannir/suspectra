@@ -154,6 +154,7 @@ class Result(BaseModel):
     late: bool
     skipped: bool
     output: str
+    failed: list[str] = []  # commands in the middle that ended with an error
 
 
 class Recording(BaseModel):
@@ -437,6 +438,8 @@ def _gaps(plan: Plan, recording: Recording) -> list[str]:
         elif result.code or (not run.script and NOT_THERE.search(result.output)):
             printed = clean(last_line(result.output), 120)
             reason = f"ended with an error, so not all of it ran. It printed: “{printed}”"
+        elif result.failed:
+            reason = f"went on after a command that failed: `{clean(result.failed[0], 80)}`"
         else:
             reason = ""
         if run.script or reason:
@@ -460,7 +463,9 @@ class SealedRun(Engine):
 
     def not_needed(self, snapshot: Snapshot) -> str:
         plan = self._plan(snapshot)
-        return "" if plan.runs or plan.gaps else "this skill has nothing to run"
+        if plan.runs or plan.gaps:
+            return ""
+        return "; ".join(["no commands or scripts were found to run", *plan.notes])
 
     def check(self, job: Job) -> Answer:
         plan = self._plan(job.snapshot)
@@ -473,4 +478,4 @@ class SealedRun(Engine):
         found: list[Finding] = []
         for number, run in enumerate(plan.runs):
             found += judge(run, [e for e in recording.events if e.run == number])
-        return Answer(_once(found), _gaps(plan, recording))
+        return Answer(_once(found), _gaps(plan, recording), plan.notes)

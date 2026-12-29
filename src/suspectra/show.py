@@ -78,7 +78,11 @@ def _calm(report: Report) -> Text:
         if box and box.status is Status.CHECKED:
             seen = "Nothing suspicious found in the files or in the sealed test run."
             return Text(f"{seen} A script can behave differently elsewhere, so this is not proof.", "bold")
-        why = "It has nothing to run." if box else "Its scripts were not run, so this is not proof."
+        why = (
+            "No command or script was found to run."
+            if box
+            else "Its scripts were not run, so this is not proof."
+        )
         return Text(f"Nothing suspicious found by reading the files. {why}", "bold")
     return Text("No known problems found. A scan cannot prove that there are none.", "bold")
 

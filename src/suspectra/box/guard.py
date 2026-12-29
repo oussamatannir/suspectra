@@ -38,6 +38,7 @@ TCP, UDP = 9000, 9053
 MAX_EVENTS = 400  # for each run
 MAX_CAPTURE = 2_000_000  # bytes kept from one connection
 CACHES = {".cache", ".npm", "__pycache__", ".node_repl_history", ".python_history"}
+FAILED = re.compile(rb"^\[box\] this failed: ([^\n]{0,200})\n", re.M)  # written by plan.watched()
 HOSTNAME = re.compile(r"[A-Za-z0-9_-]{1,63}(\.[A-Za-z0-9_-]{1,63}){0,10}")
 libc = ctypes.CDLL(None, use_errno=True)
 
@@ -484,7 +485,8 @@ def run_one(
     def listen() -> None:
         with contextlib.suppress(OSError, ValueError):
             while block := os.read(output_end, 65536):
-                output.extend(block[: max(0, 200_000 - len(output))])
+                output.extend(block)
+                del output[:-200_000]  # the end says how it went
 
     with open(stdin, "rb") as given:
         process = subprocess.Popen(
@@ -610,8 +612,12 @@ def main() -> None:
                 recorder.add("file", path=path.removeprefix(HOME + "/"), change=change)
         before = after
         code = None if done["late"] else done["process"].returncode
-        tail = bytes(done["output"][-1500:]).decode("utf-8", "replace")
-        results.append({"code": code, "late": done["late"], "skipped": False, "output": tail})
+        output = bytes(done["output"])
+        failed = list(dict.fromkeys(line.decode("utf-8", "replace") for line in FAILED.findall(output)))
+        tail = FAILED.sub(b"", output)[-1500:].decode("utf-8", "replace")
+        results.append(
+            {"code": code, "late": done["late"], "skipped": False, "output": tail, "failed": failed[:20]}
+        )
     events = sorted(recorder.events, key=lambda e: (e["run"], e["at"]))
     print(json.dumps({"runs": results, "events": events, "dropped": recorder.dropped}), flush=True)
 

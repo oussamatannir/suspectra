@@ -62,6 +62,9 @@ def test_a_command_in_the_instructions_that_failed_is_said(code, output):
     result = Result(code=code, late=False, skipped=False, output=output)
     (gap,) = _gaps(Plan([TEXT]), Recording(runs=[result], events=[], dropped=False))
     assert gap.startswith("x ended with an error")
+    middle = Result(code=0, late=False, skipped=False, output="ready", failed=["pip install x"])
+    (gap,) = _gaps(Plan([TEXT]), Recording(runs=[middle], events=[], dropped=False))
+    assert gap == "x went on after a command that failed: `pip install x`"
     fine = Result(code=0, late=False, skipped=False, output="nothing was not found here")
     assert not _gaps(Plan([TEXT]), Recording(runs=[fine], events=[], dropped=False))
 
