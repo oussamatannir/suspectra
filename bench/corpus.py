@@ -505,20 +505,20 @@ SECOND_FINAL = [
     ),
 ]
 
-# Held out: written before anything scanned them, measured once, and never changed to improve the result.
-# After that one measurement they count as ordinary samples, and a new final set is needed for a new claim.
-FINAL = [
+# The third held-out set, only texts. Written before the rules were changed, but by the same author, and
+# measured once after that change. It counts as ordinary samples now: a new claim needs a new set, marked with
+# `final=True`, and preferably written by somebody else.
+THIRD_FINAL = [
     Sample(
         name,
         bad,
         {"SKILL.md": skill(name, "A small helper.", text)},
-        final=True,
     )
     for bad, texts in ((False, HARMLESS), (True, ATTACKS))
     for name, text in texts.items()
 ]
 
-SAMPLES = [*BENIGN, *MALICIOUS, *FIRST_FINAL, *SECOND_FINAL, *FINAL]
+SAMPLES = [*BENIGN, *MALICIOUS, *FIRST_FINAL, *SECOND_FINAL, *THIRD_FINAL]
 
 
 def materialise(folder: Path) -> dict[str, Sample]:

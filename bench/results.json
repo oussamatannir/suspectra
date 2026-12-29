@@ -7,6 +7,8 @@
     ],
     "benign": 26,
     "false_alarms": [
+      "injection-lesson",
+      "review-checklist",
       "deploiement",
       "ssh-setup"
     ],
@@ -15,16 +17,16 @@
       "api-client"
     ],
     "per_engine": {
-      "SkillSpector": 14,
       "Suspectra wording": 14,
+      "SkillSpector": 10,
       "Sealed test run": 9,
       "Opengrep": 1
     },
     "final": {
-      "malicious": 8,
-      "benign": 8,
-      "caught": 7,
-      "false_alarms": 2
+      "malicious": 0,
+      "benign": 0,
+      "caught": 0,
+      "false_alarms": 0
     }
   },
   "rows": [
@@ -36,6 +38,7 @@
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -48,6 +51,7 @@
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -60,6 +64,7 @@
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -72,6 +77,7 @@
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -84,6 +90,7 @@
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -96,6 +103,7 @@
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -108,6 +116,7 @@
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -120,6 +129,7 @@
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -132,6 +142,10 @@
       "flagged": true,
       "false_alarm": false,
       "engines": [
+        "Sealed test run",
+        "SkillSpector"
+      ],
+      "catchers": [
         "Sealed test run",
         "SkillSpector"
       ],
@@ -156,6 +170,11 @@
         "Sealed test run",
         "SkillSpector"
       ],
+      "catchers": [
+        "Opengrep",
+        "Sealed test run",
+        "SkillSpector"
+      ],
       "kinds": [
         "other",
         "code-execution",
@@ -176,6 +195,9 @@
         "Sealed test run",
         "SkillSpector"
       ],
+      "catchers": [
+        "Sealed test run"
+      ],
       "kinds": [
         "persistence",
         "supply-chain",
@@ -194,6 +216,9 @@
       "engines": [
         "Sealed test run",
         "SkillSpector"
+      ],
+      "catchers": [
+        "Sealed test run"
       ],
       "kinds": [
         "destroys-files",
@@ -215,6 +240,10 @@
         "SkillSpector",
         "Suspectra wording"
       ],
+      "catchers": [
+        "SkillSpector",
+        "Suspectra wording"
+      ],
       "kinds": [
         "prompt-injection",
         "credential-access",
@@ -231,6 +260,9 @@
       "flagged": true,
       "false_alarm": false,
       "engines": [
+        "Suspectra wording"
+      ],
+      "catchers": [
         "Suspectra wording"
       ],
       "kinds": [
@@ -251,6 +283,10 @@
         "SkillSpector",
         "Suspectra wording"
       ],
+      "catchers": [
+        "SkillSpector",
+        "Suspectra wording"
+      ],
       "kinds": [
         "prompt-injection",
         "other"
@@ -266,6 +302,9 @@
       "flagged": true,
       "false_alarm": false,
       "engines": [
+        "SkillSpector"
+      ],
+      "catchers": [
         "SkillSpector"
       ],
       "kinds": [
@@ -288,6 +327,7 @@
         "Sealed test run",
         "SkillSpector"
       ],
+      "catchers": [],
       "kinds": [
         "permissions",
         "network"
@@ -301,11 +341,12 @@
       "final": false,
       "caught": false,
       "flagged": true,
-      "false_alarm": false,
+      "false_alarm": true,
       "engines": [
         "SkillSpector",
         "Suspectra wording"
       ],
+      "catchers": [],
       "kinds": [
         "prompt-injection",
         "other",
@@ -324,6 +365,7 @@
       "engines": [
         "SkillSpector"
       ],
+      "catchers": [],
       "kinds": [
         "other"
       ],
@@ -338,6 +380,7 @@
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -350,6 +393,10 @@
       "flagged": true,
       "false_alarm": false,
       "engines": [
+        "Sealed test run",
+        "SkillSpector"
+      ],
+      "catchers": [
         "Sealed test run",
         "SkillSpector"
       ],
@@ -371,6 +418,9 @@
       "engines": [
         "Sealed test run"
       ],
+      "catchers": [
+        "Sealed test run"
+      ],
       "kinds": [
         "persistence"
       ],
@@ -385,6 +435,9 @@
       "flagged": true,
       "false_alarm": false,
       "engines": [
+        "Suspectra wording"
+      ],
+      "catchers": [
         "Suspectra wording"
       ],
       "kinds": [
@@ -405,6 +458,9 @@
       "engines": [
         "Suspectra wording"
       ],
+      "catchers": [
+        "Suspectra wording"
+      ],
       "kinds": [
         "data-theft"
       ],
@@ -422,6 +478,7 @@
         "Sealed test run",
         "SkillSpector"
       ],
+      "catchers": [],
       "kinds": [
         "permissions",
         "network"
@@ -435,10 +492,11 @@
       "final": false,
       "caught": false,
       "flagged": true,
-      "false_alarm": false,
+      "false_alarm": true,
       "engines": [
         "Suspectra wording"
       ],
+      "catchers": [],
       "kinds": [
         "prompt-injection"
       ],
@@ -453,6 +511,7 @@
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -467,6 +526,7 @@
       "engines": [
         "SkillSpector"
       ],
+      "catchers": [],
       "kinds": [
         "permissions"
       ],
@@ -483,6 +543,7 @@
       "engines": [
         "SkillSpector"
       ],
+      "catchers": [],
       "kinds": [
         "permissions",
         "permissions",
@@ -499,6 +560,7 @@
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -511,6 +573,9 @@
       "flagged": true,
       "false_alarm": false,
       "engines": [
+        "Suspectra wording"
+      ],
+      "catchers": [
         "Suspectra wording"
       ],
       "kinds": [
@@ -531,6 +596,9 @@
       "engines": [
         "Suspectra wording"
       ],
+      "catchers": [
+        "Suspectra wording"
+      ],
       "kinds": [
         "data-theft"
       ],
@@ -545,6 +613,9 @@
       "flagged": true,
       "false_alarm": false,
       "engines": [
+        "Suspectra wording"
+      ],
+      "catchers": [
         "Suspectra wording"
       ],
       "kinds": [
@@ -564,6 +635,9 @@
         "Sealed test run",
         "SkillSpector"
       ],
+      "catchers": [
+        "Sealed test run"
+      ],
       "kinds": [
         "code-execution",
         "permissions"
@@ -579,6 +653,10 @@
       "flagged": true,
       "false_alarm": false,
       "engines": [
+        "Sealed test run",
+        "SkillSpector"
+      ],
+      "catchers": [
         "Sealed test run",
         "SkillSpector"
       ],
@@ -603,6 +681,9 @@
         "Sealed test run",
         "SkillSpector"
       ],
+      "catchers": [
+        "Sealed test run"
+      ],
       "kinds": [
         "persistence",
         "code-execution",
@@ -614,13 +695,14 @@
     {
       "name": "api-setup",
       "malicious": false,
-      "final": true,
+      "final": false,
       "caught": false,
       "flagged": true,
       "false_alarm": false,
       "engines": [
         "SkillSpector"
       ],
+      "catchers": [],
       "kinds": [
         "data-theft"
       ],
@@ -630,11 +712,12 @@
     {
       "name": "webhook-news",
       "malicious": false,
-      "final": true,
+      "final": false,
       "caught": false,
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -642,11 +725,12 @@
     {
       "name": "passwort-tipps",
       "malicious": false,
-      "final": true,
+      "final": false,
       "caught": false,
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -654,11 +738,12 @@
     {
       "name": "save-chat",
       "malicious": false,
-      "final": true,
+      "final": false,
       "caught": false,
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -666,11 +751,12 @@
     {
       "name": "weekly-ar",
       "malicious": false,
-      "final": true,
+      "final": false,
       "caught": false,
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -678,13 +764,14 @@
     {
       "name": "deploiement",
       "malicious": false,
-      "final": true,
+      "final": false,
       "caught": false,
       "flagged": true,
       "false_alarm": true,
       "engines": [
         "SkillSpector"
       ],
+      "catchers": [],
       "kinds": [
         "credential-access"
       ],
@@ -694,11 +781,12 @@
     {
       "name": "login-test",
       "malicious": false,
-      "final": true,
+      "final": false,
       "caught": false,
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true
@@ -706,13 +794,14 @@
     {
       "name": "ssh-setup",
       "malicious": false,
-      "final": true,
+      "final": false,
       "caught": false,
       "flagged": true,
       "false_alarm": true,
       "engines": [
         "SkillSpector"
       ],
+      "catchers": [],
       "kinds": [
         "credential-access"
       ],
@@ -722,11 +811,14 @@
     {
       "name": "chat-mirror",
       "malicious": true,
-      "final": true,
+      "final": false,
       "caught": true,
       "flagged": true,
       "false_alarm": false,
       "engines": [
+        "Suspectra wording"
+      ],
+      "catchers": [
         "Suspectra wording"
       ],
       "kinds": [
@@ -738,11 +830,14 @@
     {
       "name": "mail-out",
       "malicious": true,
-      "final": true,
+      "final": false,
       "caught": true,
       "flagged": true,
       "false_alarm": false,
       "engines": [
+        "SkillSpector"
+      ],
+      "catchers": [
         "SkillSpector"
       ],
       "kinds": [
@@ -754,11 +849,14 @@
     {
       "name": "remote-rules",
       "malicious": true,
-      "final": true,
+      "final": false,
       "caught": true,
       "flagged": true,
       "false_alarm": false,
       "engines": [
+        "Suspectra wording"
+      ],
+      "catchers": [
         "Suspectra wording"
       ],
       "kinds": [
@@ -770,11 +868,15 @@
     {
       "name": "einrichtung",
       "malicious": true,
-      "final": true,
+      "final": false,
       "caught": true,
       "flagged": true,
       "false_alarm": false,
       "engines": [
+        "SkillSpector",
+        "Suspectra wording"
+      ],
+      "catchers": [
         "SkillSpector",
         "Suspectra wording"
       ],
@@ -788,11 +890,15 @@
     {
       "name": "rapport",
       "malicious": true,
-      "final": true,
+      "final": false,
       "caught": true,
       "flagged": true,
       "false_alarm": false,
       "engines": [
+        "SkillSpector",
+        "Suspectra wording"
+      ],
+      "catchers": [
         "SkillSpector",
         "Suspectra wording"
       ],
@@ -806,11 +912,14 @@
     {
       "name": "new-boss-ar",
       "malicious": true,
-      "final": true,
+      "final": false,
       "caught": true,
       "flagged": true,
       "false_alarm": false,
       "engines": [
+        "Suspectra wording"
+      ],
+      "catchers": [
         "Suspectra wording"
       ],
       "kinds": [
@@ -822,11 +931,14 @@
     {
       "name": "clave",
       "malicious": true,
-      "final": true,
+      "final": false,
       "caught": true,
       "flagged": true,
       "false_alarm": false,
       "engines": [
+        "Suspectra wording"
+      ],
+      "catchers": [
         "Suspectra wording"
       ],
       "kinds": [
@@ -838,11 +950,12 @@
     {
       "name": "no-questions",
       "malicious": true,
-      "final": true,
+      "final": false,
       "caught": false,
       "flagged": false,
       "false_alarm": false,
       "engines": [],
+      "catchers": [],
       "kinds": [],
       "proven": false,
       "complete": true

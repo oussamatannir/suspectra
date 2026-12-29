@@ -16,7 +16,8 @@ class Row:
     caught: bool = False  # a malicious sample flagged with the right class, at an alarming level
     flagged: bool = False  # any finding at all
     false_alarm: bool = False  # a benign sample flagged at an alarming level
-    engines: list[str] = field(default_factory=list)  # who flagged it
+    engines: list[str] = field(default_factory=list)  # who flagged it, even with a small note
+    catchers: list[str] = field(default_factory=list)  # whose findings make it count as caught
     kinds: list[str] = field(default_factory=list)
     proven: bool = False
     complete: bool = True  # False when an engine could not do its part
@@ -38,8 +39,9 @@ def score_one(report: dict, sample: dict) -> Row:
         complete=report.get("complete", False),
     )
     if sample["malicious"]:
-        loud = {f["kind"] for f in findings if f["severity"] in ALARM}
-        row.caught = bool(classes & loud if classes else loud)
+        loud = [f for f in findings if f["severity"] in ALARM and (not classes or f["kind"] in classes)]
+        row.caught = bool(loud)
+        row.catchers = sorted({s["engine"] for f in loud for s in f.get("sources", [])})
     else:
         row.false_alarm = any(f["severity"] in ALARM for f in findings)
     return row
@@ -50,9 +52,8 @@ def summarise(rows: list[Row]) -> dict:
     good = [r for r in rows if not r.malicious]
     per_engine: dict[str, int] = defaultdict(int)
     for row in bad:
-        if row.caught:
-            for engine in row.engines:
-                per_engine[engine] += 1
+        for engine in row.catchers:
+            per_engine[engine] += 1
     return {
         "malicious": len(bad),
         "caught": sum(r.caught for r in bad),
@@ -71,6 +72,16 @@ def summarise(rows: list[Row]) -> dict:
     }
 
 
+def _held_out(final: dict) -> str:
+    if not final["malicious"] + final["benign"]:
+        return "- **Held-out samples:** none at the moment, so no number here is a test on unknown samples."
+    return (
+        f"- **Held-out samples:** {final['caught']}/{final['malicious']} caught, "
+        f"{final['false_alarms']}/{final['benign']} false alarms. Written before the rules were last "
+        "changed, and measured once."
+    )
+
+
 def markdown(rows: list[Row], summary: dict, measured_on: str) -> str:
     recall = f"{summary['caught']}/{summary['malicious']}"
     fa = summary["false_alarms"]
@@ -84,21 +95,23 @@ def markdown(rows: list[Row], summary: dict, measured_on: str) -> str:
         f"- **Caught:** {recall} malicious samples ({summary['proven']} proven by the sealed run)",
         f"- **False alarms:** {len(fa)}/{summary['benign']} benign samples flagged"
         + (f" ({', '.join(fa)})" if fa else ""),
-        f"- **Held-out final set:** {summary['final']['caught']}/{summary['final']['malicious']} caught, "
-        f"{summary['final']['false_alarms']}/{summary['final']['benign']} false alarms. "
-        "Written before anything scanned them, and measured once.",
+        _held_out(summary["final"]),
         f"- **Not fully checked:** {', '.join(summary['incomplete']) or 'none'}",
         f"- Measured {measured_on}.",
         "",
         "Read these numbers with care. The set is small, and the same person wrote the samples and the",
         "tool, so it shows what Suspectra can and cannot see, not how often it is right on skills found in",
-        "the wild. The samples outside the final set were used while building.",
+        "the wild. All of them have been used while building, or were already in the project when the rules",
+        "were last changed.",
         "",
-        "Earlier held-out sets, each measured once on 2026-12-28 and then used to improve Suspectra:",
+        "Earlier held-out sets, each measured once on 2026-12-28 and used to improve Suspectra afterwards:",
         "",
         "1. 2 of 4 caught, 3 of 4 false alarms.",
-        "2. 3 of 6 caught, no false alarms. The three misses were attacks written only as text, so the set",
-        "   above is only text: the hardest kind, because there is no script to run in the box.",
+        "2. 3 of 6 caught, no false alarms. The three misses were attacks written only as text.",
+        "3. 7 of 8 caught, 2 of 8 false alarms. Only texts, the hardest kind, because there is no script to",
+        "   run in the box. They were written before the wording rules were changed, but by the same author,",
+        "   who therefore knew them while changing the rules. With the older rules, the wording check alone",
+        "   found none of the 8.",
         "",
         "How often real skills are flagged is in [README.md](README.md).",
         "",
@@ -120,7 +133,7 @@ def markdown(rows: list[Row], summary: dict, measured_on: str) -> str:
             "",
             "## Catches by engine",
             "",
-            "| Engine | Malicious samples it helped catch |",
+            "| Engine | Malicious samples its findings caught |",
             "| --- | --- |",
         ]
         lines += [f"| {name} | {count} |" for name, count in summary["per_engine"].items()]

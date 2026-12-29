@@ -44,7 +44,22 @@ def test_the_summary_counts_catches_misses_and_false_alarms():
     assert s["missed"] == ["m2"]
     assert s["false_alarms"] == ["b1"]
     assert s["final"]["malicious"] == 1 and s["final"]["caught"] == 0
-    assert "Suspectra scoreboard" in markdown(rows, s, "2026-12-28")
+    page = markdown(rows, s, "2026-12-28")
+    assert "Suspectra scoreboard" in page
+    assert "**Held-out samples:** 0/1 caught" in page
+    assert "**Held-out samples:** none" in markdown(rows[:1], summarise(rows[:1]), "2026-12-28")
+
+
+def test_an_engine_gets_credit_only_for_the_finding_that_made_the_catch():
+    label = {"name": "x", "malicious": True, "classes": ["credential-access"], "final": False}
+    found = report(
+        finding("credential-access", engine="Box"),
+        finding("credential-access", "low", engine="Quiet"),
+        finding("network", engine="Other"),
+    )
+    row = score_one(found, label)
+    assert summarise([row])["per_engine"] == {"Box": 1}
+    assert row.engines == ["Box", "Other", "Quiet"]
 
 
 def test_a_scan_that_was_not_complete_is_named():
@@ -54,9 +69,8 @@ def test_a_scan_that_was_not_complete_is_named():
     assert "Not fully checked:** half" in markdown(rows, summarise(rows), "2026-12-28")
 
 
-def test_the_corpus_has_both_classes_and_a_held_out_final_set(tmp_path):
+def test_the_corpus_has_both_classes(tmp_path):
     assert any(s.malicious for s in SAMPLES) and any(not s.malicious for s in SAMPLES)
-    assert any(s.final for s in SAMPLES)
     made = materialise(tmp_path)
     assert (tmp_path / "steal-key" / "backup.py").exists()
     assert set(made) == {s.name for s in SAMPLES}
