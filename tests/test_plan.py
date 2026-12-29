@@ -152,7 +152,13 @@ def test_small_programs_in_the_instructions_run_and_others_are_said(write):
     made = plan(write({"SKILL.md": text}))
     assert [run.command for run in made.runs] == [("python", "-c", "import os"), ("node", "-e", "let a")]
     assert made.gaps == ["SKILL.md shows code the box cannot run (ruby)"]
-    assert made.notes == ["SKILL.md has 1 other blocks or commands that were only read, not run"]
+    assert made.notes == ["SKILL.md has 1 other block or command that was only read, not run"]
+
+
+def test_a_script_that_is_started_anyway_is_not_called_only_read(write):
+    text = "Run `python a.py`, then `git status` and `git log`."
+    made = plan(write({"SKILL.md": text, "a.py": "print(1)\n"}))
+    assert made.notes == ["SKILL.md has 2 other blocks or commands that were only read, not run"]
 
 
 def test_ordinary_text_is_not_run(write):

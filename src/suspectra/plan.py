@@ -313,7 +313,7 @@ class _Reader:
                 if _is_command(line, self.files):
                     if any(self._other(word) for word in WORD.findall(line)):
                         self.shell(number, line)
-                    else:
+                    elif all(line != run.shown for run in self.plan.runs):
                         self.only_read += part is not row
             for starter, path in self._named(row):
                 self.add(number, f"{starter} {path}", (starter, path))
@@ -414,7 +414,9 @@ def make(snapshot: Snapshot) -> Plan:
             plan.gaps.append(f"{path} shows code the box cannot run ({names})")
         if reader.only_read:
             plan.notes.append(
-                f"{path} has {reader.only_read} other blocks or commands that were only read, not run"
+                f"{path} has {reader.only_read} other "
+                + ("block or command that was" if reader.only_read == 1 else "blocks or commands that were")
+                + " only read, not run"
             )
         commands = "\n".join(run.command[-1] for run in plan.runs if run.path == path and not run.script)
         if gap := _downloads(path, commands):

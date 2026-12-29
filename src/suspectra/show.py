@@ -88,7 +88,9 @@ def _calm(report: Report) -> Text:
 
 
 def show(report: Report, console: Console) -> None:
-    console.print(Text(f"{report.target}: {report.files} files", "bold"))
+    # sparring tests a running app, not files
+    files = "" if report.mode == "spar" else f": {_count(report.files, 'file')}"
+    console.print(Text(report.target + files, "bold"))
     table = Table(box=None, padding=(0, 2, 0, 0), show_header=False)
     for engine in report.engines:
         detail = "; ".join(engine.reasons[:3])
@@ -99,7 +101,7 @@ def show(report: Report, console: Console) -> None:
         table.add_row(
             Text(engine.engine),
             Text(engine.status, STATUS_COLOURS[engine.status]),
-            Text(detail or f"{engine.seconds:.1f} s", "dim"),
+            Text(detail or (f"{engine.seconds:.1f} s" if engine.seconds else ""), "dim"),
         )
     console.print(table)
     for label, lines in (("Not read", report.unread), ("Note", report.notes)):

@@ -1,6 +1,8 @@
+from rich.console import Console
+
 from suspectra.findings import EngineResult, Finding, Kind, Proof, Report, Severity, Source, Status, clean
 from suspectra.merge import merge
-from suspectra.show import verdict
+from suspectra.show import show, verdict
 
 
 def make(engine="A", kind=Kind.SECRET, path="a.py", line=5, severity=Severity.HIGH, rule="r", **more):
@@ -105,3 +107,10 @@ def test_small_notes_alone_are_not_problems_but_are_mentioned():
     note = make(severity=Severity.LOW)
     assert said(note).startswith("No known problems found.") and "1 small note" in said(note)
     assert said(note, complete=False).startswith("Not fully checked.")
+
+
+def test_the_first_line_counts_files_only_when_files_were_read(capsys):
+    report = Report(version="1", mode="skill", target="t", fingerprint="f", files=1, engines=[], findings=[])
+    show(report, Console())
+    show(report.model_copy(update={"mode": "spar", "files": 0}), Console())
+    assert capsys.readouterr().out.count("file") == 1
