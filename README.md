@@ -3,6 +3,11 @@
 **Is this AI skill safe to install? Are the holes in my web app real?** Suspectra checks, and shows how sure
 it is. It runs on your own computer: no account, no server, no telemetry.
 
+![A skill called backup-helper says it backs up settings. Suspectra runs it in a sealed box and shows that it sends a private key away. Then it spars with a practice shop and proves five holes.](docs/media/demo.gif)
+
+Real output, with the waiting time cut. The skill and the shop are practice samples from this repository.
+[The same as a video you can pause](docs/media/demo.mp4).
+
 - **It runs the skill, not only reads it.** Scripts run in a sealed box with a fake home, fake passwords and a
   fake internet. A skill that steals a key is caught doing it.
 - **It spars with your app.** It starts a private copy of your web app in Docker, signs up made-up users and
@@ -40,6 +45,8 @@ suspectra spar my-web-app
 
 Add `--report out.html` for a page you can open or share, and `--json` for programs. Exit codes: 0 nothing
 found, 1 problems found, 2 wrong use, 3 not everything could be checked.
+
+![The report page says "Do not install this skill", what was checked, how sure it is, and each step the skill took.](docs/media/report-skill.png)
 
 ## With an AI agent
 

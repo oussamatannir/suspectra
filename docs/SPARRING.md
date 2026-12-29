@@ -12,6 +12,8 @@ Docker 28 or newer.
 that `FROM`, `COPY --from`, `RUN --mount=…,from=` and Docker's own `# syntax=` line name. The commands inside the build have no
 internet.
 
+![The report page of a practice shop: five proven problems, with the requests that opened the admin page.](media/report-sparring.png)
+
 ## What the folder needs
 
 1. A `Dockerfile` for the app. Its commands have no internet, so copy in what the app needs, or build the
