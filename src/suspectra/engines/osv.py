@@ -1,23 +1,22 @@
-import json
-import tomllib
-from pathlib import PurePosixPath
+import re
 from typing import Any
 
-from suspectra import pins
+from suspectra import apart, pins
 from suspectra.engines.base import Answer, Engine, Job, last_line, read_report
+from suspectra.engines.packages import unknown
 from suspectra.findings import Finding, Kind, Severity, Source
 from suspectra.process import EngineFailure, run
-from suspectra.snapshot import Snapshot
 
 NOTHING_TO_CHECK = 128
+SOME_FAILED = 127
 WORDS = {
     "low": Severity.LOW,
     "moderate": Severity.MEDIUM,
     "high": Severity.HIGH,
     "critical": Severity.CRITICAL,
 }
-JS_LOCKS = {"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock"}
-PY_LOCKS = {"uv.lock", "poetry.lock", "pdm.lock", "pylock.toml", "requirements.txt", "Pipfile.lock"}
+SCANNED = re.compile(r"^Scanned (.+) file and found (\d+) packages?\s*$", re.M)
+BROKEN = re.compile(r"^(?:Error running|Failed to|openAndExtract)", re.M)
 
 
 def _level(group: dict[str, Any], details: list[dict[str, Any]]) -> Severity:
@@ -78,29 +77,9 @@ def parse(answer: Any, job: Job) -> Answer:
     return Answer(findings)
 
 
-def _has_packages(name: str, text: str) -> bool:
-    try:
-        if name == "package.json":
-            data = json.loads(text)
-            return bool(data.get("dependencies") or data.get("devDependencies"))
-        return bool((tomllib.loads(text).get("project") or {}).get("dependencies"))
-    except (ValueError, AttributeError):
-        return True  # unreadable, so we cannot say it is fine
-
-
-def unlocked(snapshot: Snapshot) -> list[str]:
-    """Package lists without exact versions. Without those, nobody can tell which holes are present."""
-    gaps = []
-    for path in sorted(snapshot.files):
-        here = PurePosixPath(path)
-        locks = {"package.json": JS_LOCKS, "pyproject.toml": PY_LOCKS}.get(here.name)
-        if locks is None or "node_modules" in here.parts:
-            continue
-        if any(str(folder / lock) in snapshot.files for folder in here.parents for lock in locks):
-            continue
-        if _has_packages(here.name, (snapshot.root / path).read_text("utf-8", "replace")):
-            gaps.append(f"{path} has no lock file, so its exact package versions are unknown")
-    return gaps
+def looked_up(told: str, job: Job) -> dict[str, int]:
+    """The files the scanner says it has read, with the number of packages it found in each."""
+    return {job.relative(hit[1]): int(hit[2]) for hit in SCANNED.finditer(told)}
 
 
 class OsvScanner(Engine):
@@ -111,13 +90,20 @@ class OsvScanner(Engine):
         program = job.program(self.pin)
         settings, report = job.work / "settings.toml", job.work / "answer.json"
         settings.write_text("", "utf-8")
-        command = [program, "scan", "source", "--recursive", "--no-ignore", f"--config={settings}"]
-        command += ["--format=json", f"--output-file={report}", str(job.snapshot.root)]
+        # Without "--no-resolve" it would contact any address that a pom.xml names.
+        command = [program, "scan", "source", "--recursive", "--no-ignore", "--no-resolve"]
+        command += [
+            f"--config={settings}",
+            "--format=json",
+            f"--output-file={report}",
+            str(job.snapshot.root),
+        ]
         done = run(command, job.work, 180)
-        if done.code == NOTHING_TO_CHECK:
-            return Answer(gaps=unlocked(job.snapshot))
-        if done.code not in (0, 1):
+        broken = bool(BROKEN.search(done.err))
+        if done.code not in (0, 1, NOTHING_TO_CHECK) and not (done.code == SOME_FAILED and broken):
             raise EngineFailure(f"stopped with an error: {last_line(done.err)}")
-        answer = parse(read_report(report), job)
-        answer.gaps += unlocked(job.snapshot)
+        answer = parse(read_report(report), job) if done.code != NOTHING_TO_CHECK else Answer()
+        answer.gaps += apart.call(unknown, 60, job.snapshot, looked_up(done.err, job))
+        if broken and not answer.gaps:
+            answer.gaps.append("a list of packages could not be read completely")
         return answer

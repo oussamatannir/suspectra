@@ -7,7 +7,8 @@ from suspectra.process import EngineFailure, run
 
 # Started through its own Python: the ready-made launcher stops working when the folder is moved.
 # "-I" keeps the scanned files and the user's settings from adding code to that Python.
-START = ["-I", "-X", "utf8", "-c", "from skillspector.cli_entry import app; app()"]
+# "-B" keeps it from writing files into its own folder, which is compared before each use.
+START = ["-I", "-B", "-X", "utf8", "-c", "from skillspector.cli_entry import app; app()"]
 LEVELS = {s.value: s for s in Severity}
 BY_RULE = {
     "PE3": Kind.CREDENTIAL_ACCESS,
@@ -30,7 +31,7 @@ BY_CATEGORY = {
 }
 
 
-def parse(answer: Any) -> Answer:
+def parse(answer: Any, job: Job) -> Answer:
     result = Answer()
     for issue in answer["issues"]:
         place = issue.get("location") or {}
@@ -46,7 +47,7 @@ def parse(answer: Any) -> Answer:
                 message=issue.get("explanation") or "",
                 advice=issue.get("remediation") or "",
                 severity=level,
-                path=place.get("file") or "",
+                path=job.relative(place.get("file") or ""),
                 line=place.get("start_line"),
                 subject=issue.get("finding") or "" if kind is Kind.DEPENDENCY else "",
                 evidence=quote or "",
@@ -79,4 +80,4 @@ class SkillSpector(Engine):
         answer = read_json(done.out)
         if not isinstance(answer, dict) or not answer.get("execution_successful"):
             raise EngineFailure("reported that its own run failed")
-        return parse(answer)
+        return parse(answer, job)

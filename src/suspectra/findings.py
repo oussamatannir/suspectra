@@ -24,6 +24,13 @@ def clean(text: object, limit: int = 300) -> str:
     return line if len(line) <= limit else line[: limit - 1] + "…"
 
 
+def clean_lines(text: object) -> str:
+    """The same for a message of our own that has more than one line, such as an error with a list in it."""
+    return "\n".join(
+        line[: len(line) - len(line.lstrip(" "))] + clean(line) for line in str(text).split("\n")
+    )
+
+
 SafeText = Annotated[str, BeforeValidator(clean)]
 SafePath = Annotated[str, BeforeValidator(lambda p: clean(str(p).replace("\\", "/"), 1000))]
 

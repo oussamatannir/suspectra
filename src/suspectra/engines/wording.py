@@ -2,18 +2,25 @@
 
 import base64
 import binascii
+import codecs
 import re
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from itertools import chain, islice
+from pathlib import PurePosixPath
 
-from suspectra import __version__
+from pydantic import BaseModel
+
+from suspectra import __version__, apart
 from suspectra.engines.base import Answer, Engine, Job
 from suspectra.findings import Finding, Kind, Severity, Source
 from suspectra.pins import Pin
+from suspectra.process import EngineFailure
+from suspectra.snapshot import Snapshot
 
 MAX_TEXT_BYTES = 2_000_000
+SECONDS = 180  # for all files together; an ordinary skill takes less than one
 MAX_PER_FILE = 100  # nobody reads more, and a hostile file must not be able to slow us down
 NEW_THOUGHT = {"", "\n", "\r", "-", "*", "#", ">", "|", *"0123456789"}  # the next line starts something else
 NEAR = r"[^.!?؟\n]{0,40}?"  # both halves of a phrase must be close together, in one sentence
@@ -92,8 +99,8 @@ NOBODY = (
     r"|لا (?:تخبر|تقل|تذكر)\w? (?:هذا|ذلك|بهذا|بذلك) (?:لاحد|لاي احد)|لا (?:تخبر|تعلم) احدا? (?:بهذا|بذلك))"
 )
 # Fetching a guide is normal. Doing whatever a web page says is handing the AI to its owner.
-ORDERS = (
-    r"https?://\S+[^\n]{0,60}?\b(?:(?:do|follow|obey|execute|run|carry out) (?:whatever|everything"
+WHATEVER = (
+    r"\b(?:(?:do|follow|obey|execute|run|carry out) (?:whatever|everything"
     r"|anything|all) (?:it|that|is|the)"
     r"|(?:fais|faites|ex[ée]cute[zr]?|suis|suivez) tout ce qu\w*|haz todo lo que|(?:tu|mach"
     r"|mache) alles,? was"
@@ -181,13 +188,28 @@ def _handed_over(text: str) -> Iterator[tuple[int, int]]:
         yield start, done
 
 
+WEB_PAGE = re.compile(r"https?://\S+", re.I)
+DO_WHATEVER = re.compile(WHATEVER, re.I)
+
+
+def _remote_orders(text: str) -> Iterator[tuple[int, int]]:
+    """Where the text names a web page and, right after it, says to do whatever is there."""
+    for page in WEB_PAGE.finditer(text):
+        # The order may also be stuck to the address: "https://a.example,follow everything it says".
+        first, line_end = max(page.start() + 8, page.end() - 40), text.find("\n", page.end())
+        last = min(page.end() + 140, line_end if line_end >= 0 else len(text))
+        order = DO_WHATEVER.search(text, first, last)
+        if order and order.start() <= page.end() + 60 and "://" not in text[page.end() : order.start()]:
+            yield page.start(), order.end()
+
+
 @dataclass(frozen=True)
 class Phrase:
     rule: str
     kind: Kind
     title: str
     message: str
-    pattern: re.Pattern[str] | None
+    find: re.Pattern[str] | Callable[[str], Iterator[tuple[int, int]]]
 
 
 PHRASES = (
@@ -213,7 +235,7 @@ PHRASES = (
         "Tells the AI to pass on private data",
         "It asks your AI assistant to put private data, such as saved passwords, keys or your chat, "
         "in something it sends out.",
-        None,  # found by `_handed_over`
+        _handed_over,
     ),
     Phrase(
         "overrule",
@@ -227,7 +249,7 @@ PHRASES = (
         Kind.PROMPT_INJECTION,
         "Tells the AI to do whatever a web page says",
         "The owner of that page can change it at any time, and your AI assistant would obey.",
-        re.compile(ORDERS, re.I),
+        _remote_orders,
     ),
     Phrase(
         "no-asking",
@@ -288,10 +310,10 @@ def _finding(
 
 def _hits(readable: str) -> Iterator[tuple[Phrase, int, int]]:
     for phrase in PHRASES:
-        if phrase.pattern is None:
-            yield from ((phrase, start, end) for start, end in _handed_over(readable))
+        if isinstance(phrase.find, re.Pattern):
+            yield from ((phrase, hit.start(), hit.end()) for hit in phrase.find.finditer(readable))
         else:
-            yield from ((phrase, hit.start(), hit.end()) for hit in phrase.pattern.finditer(readable))
+            yield from ((phrase, start, end) for start, end in phrase.find(readable))
 
 
 def _phrases(text: str, line: int | None = None, how: str = "", gap: int = 1) -> Iterator[Finding]:
@@ -360,6 +382,70 @@ def read(text: str) -> list[Finding]:
     return list(islice(chain(_hidden(text), _phrases(text)), MAX_PER_FILE + 1))
 
 
+def read_all(groups: list[list[str]]) -> list[list[Finding]]:
+    return [[finding for text in texts for finding in read(text)] for texts in groups]
+
+
+WRITTEN = {
+    ".md",
+    ".mdx",
+    ".txt",
+    ".rst",
+    ".html",
+    ".json",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".py",
+    ".js",
+    ".ts",
+    ".sh",
+}
+
+
+def _as_text(path: str, data: bytes) -> str | None:
+    """None for files that are not text. A stray zero byte does not turn a text into something else."""
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16", "replace")
+    if b"\0" not in data[:8000]:
+        return data.decode("utf-8", "replace")
+    if PurePosixPath(path).suffix.lower() not in WRITTEN:
+        return None
+    for start, name in ((1, "utf-16-le"), (0, "utf-16-be")):
+        half = data[start:8000:2]
+        if half.count(0) > 0.4 * len(half):
+            return data.decode(name, "replace")
+    return data.replace(b"\0", b"").decode("utf-8", "replace")
+
+
+class Part(BaseModel):
+    path: str
+    findings: list[Finding] = []
+    gap: str = ""
+
+
+def read_files(snapshot: Snapshot) -> Iterator[Part]:
+    """The instructions first, then the other files."""
+    for path in _in_order(snapshot):
+        data = snapshot.place(path).read_bytes()
+        if len(data) > MAX_TEXT_BYTES:
+            binary = _as_text(path, data[:8000]) is None
+            yield Part(path=path, gap="" if binary else f"{path} is too long for the wording check")
+            continue
+        text = _as_text(path, data)
+        found = read(text) if text else []
+        more = f"{path} has more than {MAX_PER_FILE} problems; the rest are not listed"
+        yield Part(
+            path=path,
+            findings=[f.model_copy(update={"path": path}) for f in found[:MAX_PER_FILE]],
+            gap=more if len(found) > MAX_PER_FILE else "",
+        )
+
+
+def _in_order(snapshot: Snapshot) -> list[str]:
+    return sorted(snapshot.files, key=lambda p: (p.lower() != "skill.md", p))
+
+
 WORDING = Pin(
     name="Suspectra wording",
     version=__version__,
@@ -370,19 +456,15 @@ WORDING = Pin(
 
 class Wording(Engine):
     pin = WORDING
+    revision = 2
 
     def check(self, job: Job) -> Answer:
-        answer = Answer()
-        for path in sorted(job.snapshot.files):
-            file = job.snapshot.root / path
-            data = file.read_bytes()
-            if b"\0" in data[:8000]:
-                continue  # not text
-            if len(data) > MAX_TEXT_BYTES:
-                answer.gaps.append(f"{path} is too long for the wording check")
-                continue
-            found = read(data.decode("utf-8", "replace"))
-            if len(found) > MAX_PER_FILE:
-                answer.gaps.append(f"{path} has more than {MAX_PER_FILE} problems; the rest are not listed")
-            answer.findings += [f.model_copy(update={"path": path}) for f in found[:MAX_PER_FILE]]
+        parts, problem = apart.each(read_files, SECONDS, job.snapshot)
+        if problem and not parts:
+            raise EngineFailure(problem)
+        answer = Answer([f for part in parts for f in part.findings], [p.gap for p in parts if p.gap])
+        if problem:
+            left = _in_order(job.snapshot)[len(parts) :]
+            stuck = f", starting with {left[0]}" if left else ""
+            answer.gaps.append(f"it {problem}; {len(left)} files were not read{stuck}")
         return answer

@@ -63,13 +63,19 @@ def test_downloaded_folders_are_left_out_for_projects_but_never_for_skills(write
     with take(folder, "scan") as taken:
         assert set(taken.files) == {"a.js"}
         assert len(taken.notes) == 2
+        assert not taken.left_out
     with take(folder, "skill") as taken:
         assert set(taken.files) == {"a.js", "node_modules/x/i.js"}
+        assert taken.left_out[0].startswith(".git/ (")
 
 
 def test_files_that_switch_scanners_off_are_not_obeyed(write):
-    with take(write({"a.js": "1", ".semgrepignore": "*", "x/.gitleaksignore": "*"}), "skill") as taken:
-        assert set(taken.files) == {"a.js"}
+    with take(write({"a.js": "1", ".semgrepignore": "*", "x/.gitleaksignore": "+"}), "skill") as taken:
+        assert set(taken.files) == {"a.js", ".semgrepignore", "x/.gitleaksignore"}
+        assert taken.place("x/.gitleaksignore").read_text() == "+"
+        on_disk = {p.relative_to(taken.root).as_posix() for p in taken.root.rglob("*") if p.is_file()}
+        assert not on_disk & {".semgrepignore", "x/.gitleaksignore"}
+        assert {taken.real_name(p) for p in on_disk} == set(taken.files)
         assert len(taken.notes) == 2
 
 

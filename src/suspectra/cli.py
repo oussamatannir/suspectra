@@ -1,6 +1,7 @@
 """The commands."""
 
 import json
+import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from enum import StrEnum
@@ -15,7 +16,7 @@ from rich.text import Text
 from suspectra import __version__, runner
 from suspectra.approvals import ApprovalError, Approvals
 from suspectra.cache import Cache
-from suspectra.findings import Report, Severity, clean
+from suspectra.findings import Report, Severity, clean, clean_lines
 from suspectra.install import InstallError, State, Toolbox
 from suspectra.link import download, is_link
 from suspectra.pins import PINS, Pin
@@ -87,7 +88,7 @@ def _run(
             else:
                 report = runner.scan(Path(target), mode, cache=cache, read_only=read_only)
     except IntakeError as error:
-        errors.print(Text(str(error), "bold red"))
+        errors.print(Text(clean_lines(error), "bold red"))
         raise typer.Exit(2) from error
     _emit(report, as_json, output, report_html, fail_on)
 
@@ -145,7 +146,7 @@ def spar(
         with errors.status("Sparring…"):
             done = run_spar(folder)
     except IntakeError as error:
-        errors.print(Text(str(error), "bold red"))
+        errors.print(Text(clean_lines(error), "bold red"))
         raise typer.Exit(2) from error
     _emit(done, as_json, output, report, fail_on)
 
@@ -162,11 +163,13 @@ def approve(
             known = Approvals().forget(folder)
             print("Approval removed." if known else "This skill was not approved.")
             return
-        count = Approvals().approve(folder)
+        count, left_out = Approvals().approve(folder)
     except (ApprovalError, IntakeError) as error:
-        errors.print(Text(str(error), "bold red"))
+        errors.print(Text(clean_lines(error), "bold red"))
         raise typer.Exit(2) from error
     print(f"Approved this version ({count} files). You approved it; Suspectra did not check it just now.")
+    if left_out:
+        print(f"Not part of the approval: {clean(left_out[0])}")
 
 
 @app.command(epilog="Exit code: 0 nothing changed, 1 something changed, 2 the list cannot be read.")
@@ -176,7 +179,7 @@ def approved() -> None:
     try:
         entries = approvals.all()
     except ApprovalError as error:
-        Console(stderr=True, highlight=False).print(Text(str(error), "bold red"))
+        Console(stderr=True, highlight=False).print(Text(clean_lines(error), "bold red"))
         raise typer.Exit(2) from error
     if not entries:
         print("You have not approved any skills yet.")
@@ -255,4 +258,12 @@ def main() -> None:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
-    app()
+    try:
+        app()
+    except Exception as error:
+        if os.environ.get("SUSPECTRA_DEBUG"):
+            raise
+        # Python's own exit code for a crash is 1, which here means "problems found".
+        what = clean(f"{type(error).__name__}: {error}")
+        print(f"Suspectra itself stopped with an error, so nothing was decided. {what}", file=sys.stderr)
+        sys.exit(3)

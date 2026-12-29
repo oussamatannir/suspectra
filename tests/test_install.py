@@ -1,5 +1,6 @@
 import hashlib
 import io
+import os
 import re
 import zipfile
 from dataclasses import replace
@@ -28,6 +29,30 @@ def test_right_file_is_installed_and_later_changes_are_noticed(tmp_path):
     assert tools.state(pin) is State.READY
     (tools.place(pin) / "extra.dll").write_bytes(b"added")
     assert tools.state(pin) is State.CHANGED
+
+
+@pytest.mark.parametrize("packages", ["Lib/site-packages", "lib/python3.13/site-packages"])
+def test_a_change_in_any_package_of_skillspector_is_noticed(tmp_path, monkeypatch, packages):
+    tools = Toolbox(tmp_path)
+    place = tools.place(pins.SKILLSPECTOR)
+    files = [place / packages / p for p in ("skillspector/a.py", "httpx/b.py", "httpx/__pycache__/b.pyc")]
+
+    def fake(where):
+        for file in files:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("good")
+
+    monkeypatch.setattr(tools, "_install_skillspector", fake)
+    for changed in (*files, place / packages / "evil.pth", place / "python.exe"):
+        tools.install(pins.SKILLSPECTOR)
+        assert tools.state(pins.SKILLSPECTOR) is State.READY
+        changed.write_text("changed")
+        assert tools.state(pins.SKILLSPECTOR) is State.CHANGED, changed
+    tools.install(pins.SKILLSPECTOR)
+    old = files[0].stat()
+    files[0].write_text("evil")  # the same size, and the old time is put back
+    os.utime(files[0], ns=(old.st_atime_ns, old.st_mtime_ns))
+    assert tools.state(pins.SKILLSPECTOR) is State.CHANGED
 
 
 def test_wrong_file_is_refused_and_nothing_is_left_behind(tmp_path):

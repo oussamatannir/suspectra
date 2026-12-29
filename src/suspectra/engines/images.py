@@ -6,9 +6,9 @@ import tarfile
 
 from pydantic import BaseModel, RootModel, ValidationError
 
-from suspectra import __version__, docker
+from suspectra import __version__, apart, docker
 from suspectra.engines.base import Answer, Engine, Job, last_line
-from suspectra.engines.wording import read
+from suspectra.engines.wording import read_all
 from suspectra.findings import Finding
 from suspectra.pins import BOX, Pin
 from suspectra.process import EngineFailure
@@ -67,6 +67,7 @@ def look(pictures: dict[str, bytes], image: str) -> dict[str, Text]:
 
 class Images(Engine):
     pin = IMAGES
+    revision = 2
 
     def not_needed(self, snapshot: Snapshot) -> str:
         return "" if snapshot.with_suffix(PICTURES) else "there are no pictures"
@@ -81,13 +82,14 @@ class Images(Engine):
         if len(paths) > MAX_PICTURES:
             answer.gaps.append(f"only the first {MAX_PICTURES} of {len(paths)} pictures were read")
         chosen = paths[:MAX_PICTURES]
-        seen = look({p: (job.snapshot.root / p).read_bytes() for p in chosen}, docker.image())
-        for path in chosen:
+        seen = look({p: job.snapshot.place(p).read_bytes() for p in chosen}, docker.image())
+        words = [seen[p].texts if p in seen else [] for p in chosen]
+        for path, findings in zip(chosen, apart.call(read_all, 120, words), strict=True):
             text = seen.get(path) or Text(texts=[], problem="was not read")
             if text.problem:
                 answer.gaps.append(f"{path} {text.problem}")
             found: dict[str, Finding] = {}
-            for finding in (f for t in text.texts for f in read(t)):
+            for finding in findings:
                 found.setdefault(finding.sources[0].rule, finding)
             for finding in found.values():
                 source = finding.sources[0].model_copy(update={"engine": IMAGES.name})

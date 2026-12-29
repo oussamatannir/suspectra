@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import secrets
 import string
 import tarfile
@@ -11,7 +12,7 @@ from itertools import groupby
 
 from pydantic import BaseModel, ValidationError
 
-from suspectra import docker
+from suspectra import apart, docker
 from suspectra.engines.base import Answer, Engine, Job, last_line
 from suspectra.findings import Finding, Kind, Proof, Severity, Source, clean
 from suspectra.pins import BOX
@@ -194,7 +195,7 @@ def _pack(snapshot: Snapshot, plan: Plan) -> bytes:
 
         add("plan.json", json.dumps(order).encode())
         for path in sorted(snapshot.files):
-            data = (snapshot.root / path).read_bytes()
+            data = snapshot.place(path).read_bytes()
             # With Windows line endings a shell script would do something else in the box.
             add(path, data.replace(b"\r\n", b"\n") if path in shell else data)
     return out.getvalue()
@@ -420,6 +421,9 @@ def _once(findings: list[Finding]) -> list[Finding]:
     return list(kept.values())
 
 
+NOT_THERE = re.compile(r"(?i)\bcommand not found\b|: not found$", re.M)
+
+
 def _gaps(plan: Plan, recording: Recording) -> list[str]:
     gaps = list(plan.gaps)
     if recording.dropped:
@@ -430,7 +434,7 @@ def _gaps(plan: Plan, recording: Recording) -> list[str]:
             reason = f"not run: the {TOTAL} seconds were used up"
         elif result.late:
             reason = f"still busy after {SECONDS} seconds, so it was stopped"
-        elif result.code and run.script:
+        elif result.code or (not run.script and NOT_THERE.search(result.output)):
             printed = clean(last_line(result.output), 120)
             reason = f"ended with an error, so not all of it ran. It printed: “{printed}”"
         else:
@@ -445,12 +449,21 @@ class SealedRun(Engine):
     pin = BOX
     lasting = False  # a script can behave differently every time
 
+    def __init__(self) -> None:
+        self._last: tuple[str, Plan] | None = None
+
+    def _plan(self, snapshot: Snapshot) -> Plan:
+        """The instructions are hostile text too, so they are read apart. Once is enough for each scan."""
+        if self._last is None or self._last[0] != snapshot.fingerprint:
+            self._last = snapshot.fingerprint, apart.call(make, 60, snapshot)
+        return self._last[1]
+
     def not_needed(self, snapshot: Snapshot) -> str:
-        plan = make(snapshot)
+        plan = self._plan(snapshot)
         return "" if plan.runs or plan.gaps else "this skill has nothing to run"
 
     def check(self, job: Job) -> Answer:
-        plan = make(job.snapshot)
+        plan = self._plan(job.snapshot)
         if not plan.runs:
             raise EngineFailure(plan.gaps[0])
         job.require(self.pin)

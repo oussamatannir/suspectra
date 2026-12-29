@@ -54,6 +54,18 @@ def test_every_kind_of_incomplete_run_is_said():
     assert not _gaps(twice, Recording(runs=[results[0], good], events=[], dropped=False))
 
 
+@pytest.mark.parametrize(
+    ("code", "output"),
+    [(127, "bash: uvx: command not found"), (1, "npm error"), (0, "sh: 1: uvx: not found\nok")],
+)
+def test_a_command_in_the_instructions_that_failed_is_said(code, output):
+    result = Result(code=code, late=False, skipped=False, output=output)
+    (gap,) = _gaps(Plan([TEXT]), Recording(runs=[result], events=[], dropped=False))
+    assert gap.startswith("x ended with an error")
+    fine = Result(code=0, late=False, skipped=False, output="nothing was not found here")
+    assert not _gaps(Plan([TEXT]), Recording(runs=[fine], events=[], dropped=False))
+
+
 @pytest.mark.parametrize("answer", [Done(1, b"", "boom"), Done(0, b"{}", ""), Done(0, b"not json", "")])
 def test_a_broken_box_is_an_error_and_is_always_removed(monkeypatch, answer):
     calls = []

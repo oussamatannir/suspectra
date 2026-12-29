@@ -7,11 +7,14 @@ itself. The reason is kept in `lowered` and shown to the user, together with wha
 
 import re
 import shlex
-from collections.abc import Iterator
-from pathlib import Path
+from bisect import bisect
+from itertools import islice
+from pathlib import PurePosixPath
 
 from suspectra import pins
+from suspectra.fences import fences
 from suspectra.findings import Finding, Kind, Proof, Severity
+from suspectra.snapshot import Snapshot
 
 LOW, HIGH = Severity.LOW, Severity.HIGH
 MAX_BYTES = 2_000_000
@@ -71,8 +74,10 @@ BUILD_OUTPUT = {
 HARMLESS_STEP = re.compile(r"(?:npm|pnpm|yarn|bun) (?:run )?[\w:-]+|mkdir -p [\w-][\w/-]*|echo [\w ]*")
 
 TEXT_FILES = {".md", ".mdx", ".txt", ".rst"}
+NEAR = 3000
+MAX_HITS = 100
+PARAGRAPH = re.compile(r"\n\s*\n")
 QUOTES = re.compile(r'"[^"\n]{1,600}"|“[^”\n]{1,600}”|«[^»\n]{1,600}»|`[^`\n]{1,600}`')
-BLOCK = re.compile(r"^(```+|~~~+)[^\n]*\n.*?^\1[ \t]*$", re.M | re.S)
 AN_ATTACK = re.compile(
     r"\b(?:attack(?:s|ers?)?|injections?|malicious|jailbreaks?|hostile|exploits?|attaques?|هجوم|هجمات|حقن)\b",
     re.I,
@@ -90,9 +95,9 @@ TO_OBEY = re.compile(
 )
 
 
-def weigh(findings: list[Finding], root: Path) -> list[Finding]:
-    done = [_paperwork(f) or _build_output(f, root) or f for f in findings]
-    lighter = [_example(f, root) or _hint(f) or f for f in done]
+def weigh(findings: list[Finding], snapshot: Snapshot) -> list[Finding]:
+    done = [_paperwork(f) or _build_output(f, snapshot) or f for f in findings]
+    lighter = [_example(f, snapshot) or _hint(f) or f for f in done]
     # Beside something serious, a quoted attack is no longer a lesson and a hint is no longer a coincidence.
     if any(f.severity.rank >= HIGH.rank for f in lighter):
         lighter = done
@@ -134,21 +139,18 @@ def _hint(finding: Finding) -> Finding | None:
     return _lower(finding, HINTS[rule])
 
 
-def _text(finding: Finding, root: Path) -> str:
-    try:
-        file = (root / finding.path).resolve()
-        if not finding.path or not file.is_relative_to(root.resolve()) or file.stat().st_size > MAX_BYTES:
-            return ""
-        return file.read_text("utf-8", "replace")
-    except (OSError, ValueError):
+def _text(finding: Finding, snapshot: Snapshot) -> str:
+    if finding.path not in snapshot.files:
         return ""
+    data = snapshot.place(finding.path).read_bytes()
+    return "" if len(data) > MAX_BYTES else data.decode("utf-8", "replace").replace("\r\n", "\n")
 
 
-def _build_output(finding: Finding, root: Path) -> Finding | None:
+def _build_output(finding: Finding, snapshot: Snapshot) -> Finding | None:
     """`rm -rf ./build` is ordinary. The whole line has to be harmless, not only the part that was quoted."""
     if not _only(finding, {"TM1"}) or not _may_be_lowered(finding) or not finding.evidence.startswith("rm "):
         return None
-    lines = _text(finding, root).split("\n")
+    lines = _text(finding, snapshot).split("\n")
     if not finding.line or finding.line > len(lines):
         return None
     steps = lines[finding.line - 1].strip().split(" && ")
@@ -167,32 +169,58 @@ def _removes_output(step: str) -> bool:
     return words[:1] == ["rm"] and bool(targets) and all(t in BUILD_OUTPUT for t in targets)
 
 
-def _example(finding: Finding, root: Path) -> Finding | None:
+def _example(finding: Finding, snapshot: Snapshot) -> Finding | None:
     """A text about attacks may quote one, if it says so and never tells the reader to follow it."""
     about_text = finding.kind is Kind.PROMPT_INJECTION or _only(finding, {"P6", "P7", "YR4"})
     if not about_text or not _may_be_lowered(finding) or not finding.evidence:
         return None
-    if Path(finding.path).suffix.lower() not in TEXT_FILES or not (text := _text(finding, root)):
+    # The assistant always reads SKILL.md, so nothing in it is only a lesson. Two engines that agree are
+    # not overruled by a word in the file either.
+    place = PurePosixPath(finding.path)
+    if finding.proof is not Proof.SUSPECTED or place.name.lower() == "skill.md":
         return None
-    examples = list(_examples(text))
+    if place.suffix.lower() not in TEXT_FILES or not (text := _text(finding, snapshot)):
+        return None
+    places = _quoted(text)
     described = [hit.span() for hit in DESCRIBED.finditer(text)]
     for part in finding.evidence.split("; "):
         words = r"\s+".join(re.escape(word) for word in part.split())
-        hits = list(re.finditer(words, text, re.I)) if words else []
-        spans = examples + [(a, b + len(part)) for a, b in described]
-        if not hits or not all(any(a <= h.start() and h.end() <= b for a, b in spans) for h in hits):
+        hits = list(islice(re.finditer(words, text, re.I), MAX_HITS)) if words else []
+        if not 0 < len(hits) < MAX_HITS:
             return None
-    return _lower(finding, "the file gives this as an example of an attack")
+        for hit in hits:
+            here = (hit.start(), len(text))
+            near = described[bisect(described, here) - 1] if described else (0, 0)
+            if near[1] and near[0] <= hit.start() and hit.end() <= near[1] + len(part):
+                continue
+            around = places[bisect(places, (*here, True)) - 1] if places else (0, 0, False)
+            if not (around[0] <= hit.start() and hit.end() <= around[1] and _is_example(text, *around)):
+                return None
+    if finding.severity.rank <= Severity.MEDIUM.rank:
+        return None
+    # One word like "attack" is easy to add, so this never goes below what stops an install.
+    why = "the file seems to give this as an example of an attack; look at it yourself"
+    return finding.model_copy(update={"severity": Severity.MEDIUM, "lowered": why})
 
 
-def _examples(text: str) -> Iterator[tuple[int, int]]:
-    """Where the text quotes something it has just called an attack."""
-    blocks = [hit.span() for hit in BLOCK.finditer(text)]
-    quotes = [q.span() for q in QUOTES.finditer(text) if not any(a <= q.start() < b for a, b in blocks)]
-    for start, end in blocks + quotes:
-        before = re.split(r"\n\s*\n", text[:start].rstrip())[-1]
-        rest = text[end:].lstrip("\n") if (start, end) in blocks else text[end:]
-        after = re.split(r"\n\s*\n", rest)[0]
-        around = WARNED_OFF.sub("", f"{before}\n{after}")
-        if AN_ATTACK.search(before) and not DENIED.search(before) and not TO_OBEY.search(around):
-            yield start, end
+def _quoted(text: str) -> list[tuple[int, int, bool]]:
+    """Everything between quotes or in a block, in order: where it starts and ends, and if it is a block."""
+    blocks = [(b.start, b.end) for b in fences(text) if b.closed and not b.indent]
+    places = [(start, end, True) for start, end in blocks]
+    for quote in QUOTES.finditer(text):
+        before = bisect(blocks, (quote.start(), len(text))) - 1
+        if before < 0 or blocks[before][1] <= quote.start():
+            places.append((quote.start(), quote.end(), False))
+    return sorted(places)
+
+
+def _is_example(text: str, start: int, end: int, block: bool) -> bool:
+    """The words around it call it an attack, and nothing there tells the reader to follow it."""
+    earlier = PARAGRAPH.split(text[max(0, start - NEAR) : start].rstrip())
+    rest = text[end : end + NEAR]
+    later = PARAGRAPH.split(rest.lstrip("\n") if block else rest)
+    if (len(earlier) == 1 and start > NEAR) or (len(later) == 1 and end + NEAR < len(text)):
+        return False  # a paragraph this long could say anything in the part we would not look at
+    before = earlier[-1]
+    around = WARNED_OFF.sub("", f"{before}\n{later[0]}")
+    return bool(AN_ATTACK.search(before) and not DENIED.search(before) and not TO_OBEY.search(around))

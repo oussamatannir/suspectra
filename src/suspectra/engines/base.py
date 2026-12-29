@@ -1,5 +1,6 @@
 """What every engine connection has in common."""
 
+import contextlib
 import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -35,16 +36,16 @@ class Job:
 
     def relative(self, path: str) -> str:
         """Turn an engine's path into one inside the scanned folder."""
-        try:
-            return Path(path).relative_to(self.snapshot.root).as_posix()
-        except ValueError:
-            return path
+        with contextlib.suppress(ValueError):
+            path = Path(path).relative_to(self.snapshot.root).as_posix()
+        return self.snapshot.real_name(path)
 
 
 @dataclass
 class Answer:
     findings: list[Finding] = field(default_factory=list)
     gaps: list[str] = field(default_factory=list)  # what the engine could not look at
+    notes: list[str] = field(default_factory=list)  # worth knowing, but nothing is missing
 
 
 class Engine(ABC):

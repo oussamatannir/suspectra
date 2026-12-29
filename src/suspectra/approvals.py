@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
+from suspectra.findings import clean
 from suspectra.install import home
 from suspectra.snapshot import IntakeError, Snapshot, take
 
@@ -34,7 +35,9 @@ class Change(BaseModel):
 
 
 def _some(paths: list[str]) -> str:
-    return ", ".join(paths[:5]) + (f" and {len(paths) - 5} more" if len(paths) > 5 else "")
+    return ", ".join(clean(p, 200) for p in paths[:5]) + (
+        f" and {len(paths) - 5} more" if len(paths) > 5 else ""
+    )
 
 
 class Approvals:
@@ -57,13 +60,16 @@ class Approvals:
         half.write_text(json.dumps({k: v.model_dump(mode="json") for k, v in approvals.items()}), "utf-8")
         half.replace(self.file)
 
-    def approve(self, skill: Path) -> int:
+    def approve(self, skill: Path) -> tuple[int, list[str]]:
+        """How many files the approval covers, and what it does not cover."""
         with take(skill, "skill") as snapshot:
             if snapshot.unread:
-                raise ApprovalError(f"Not approved, because this could not be read: {snapshot.unread[0]}")
+                raise ApprovalError(
+                    f"Not approved, because this could not be read: {clean(snapshot.unread[0])}"
+                )
             entry = Approval(approved=datetime.now(UTC), files=snapshot.files)
         self._save(self.all() | {_key(skill): entry})
-        return len(entry.files)
+        return len(entry.files), snapshot.left_out
 
     def forget(self, skill: Path) -> bool:
         approvals = self.all()

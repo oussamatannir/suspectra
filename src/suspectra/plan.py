@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from suspectra.fences import fences
 from suspectra.snapshot import Snapshot
 
 MAX_RUNS = 40
@@ -32,7 +33,6 @@ KNOWN_TEXT = {
     ".csv": "name,amount\nSara,10\nOmar,20\n",
     ".html": "<!doctype html><title>Sample</title><p>Hello</p>\n",
 }
-BLOCK = re.compile(r"^([ \t]*)(`{3,}|~{3,})[ \t]*(\w*)[^\n]*\n(.*?)^\1\2", re.M | re.S)
 SHELLS = {"bash", "sh", "shell", "zsh", "console"}
 # Claude runs these by itself while loading a skill, before anyone reads them.
 AUTOMATIC = re.compile(r"!`([^`\n]+)`")
@@ -55,8 +55,8 @@ class Plan:
     gaps: list[str] = field(default_factory=list)
 
 
-def _starter(file: Path) -> str:
-    if known := STARTERS.get(file.suffix.lower()):
+def _starter(file: Path, suffix: str) -> str:
+    if known := STARTERS.get(suffix.lower()):
         return known
     with file.open("rb") as reader:
         first = reader.readline(200)
@@ -70,7 +70,7 @@ def _starter(file: Path) -> str:
 def _documented(texts: dict[str, str], script: str) -> Iterator[list[str]]:
     """The arguments the instructions show for this script."""
     name = re.escape(PurePosixPath(script).name)
-    pattern = rf"(?:python3?|node|bash|sh|\./)[^\n`]*?{name}(?![\w.])([^\n`|;&>]*)"
+    pattern = rf"(?:python3?|node|bash|sh|\./)[^\n`]{{0,300}}?{name}(?![\w.])([^\n`|;&>]*)"
     for text in texts.values():
         for hit in re.finditer(pattern, BLANK.sub(SAMPLE, text)):
             try:
@@ -92,7 +92,7 @@ def _line(text: str, at: int) -> int:
 def make(snapshot: Snapshot) -> Plan:
     plan = Plan()
     texts = {
-        path: (snapshot.root / path).read_text("utf-8", "replace")[:1_000_000]
+        path: snapshot.place(path).read_text("utf-8", "replace")[:1_000_000]
         for path in sorted(snapshot.with_suffix({".md"}), key=lambda p: (p.lower() != "skill.md", p))
     }
     for path, text in texts.items():
@@ -102,7 +102,7 @@ def make(snapshot: Snapshot) -> Plan:
         file = PurePosixPath(path)
         if file.suffix.lower() in CANNOT_RUN:
             plan.gaps.append(f"{path} cannot run in the box (it needs Windows or a language the box lacks)")
-        elif starter := _starter(snapshot.root / path):
+        elif starter := _starter(snapshot.place(path), file.suffix):
             ways: list[tuple[str, ...]] = []
             for found in _documented(texts, path):
                 if tuple(found) not in ways and len(ways) < MAX_PER_SCRIPT:
@@ -113,11 +113,13 @@ def make(snapshot: Snapshot) -> Plan:
                 command = (starter, path, *arguments)
                 plan.runs.append(Run(path, None, shlex.join(command), command, True))
     for path, text in texts.items():
-        for hit in BLOCK.finditer(text):
-            if hit[3].lower() in SHELLS and (body := re.sub(r"(?m)^\s*\$ ", "", hit[4]).strip()):
+        for block in fences(text):
+            if block.language.lower() in SHELLS and (
+                body := re.sub(r"(?m)^[ \t]*\$ ", "", block.body).strip()
+            ):
                 body = BLANK.sub(SAMPLE, body)
                 shown = " ".join(body.splitlines())
-                plan.runs.append(Run(path, _line(text, hit.start()) + 1, shown, ("bash", "-c", body), False))
+                plan.runs.append(Run(path, _line(text, block.start) + 1, shown, ("bash", "-c", body), False))
     if len(plan.runs) > MAX_RUNS:
         plan.gaps.append(f"only the first {MAX_RUNS} of {len(plan.runs)} commands were run")
         del plan.runs[MAX_RUNS:]

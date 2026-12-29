@@ -1,5 +1,7 @@
 """Fetch a skill from a GitHub link, so it can be checked before anything is installed."""
 
+import hashlib
+import json
 import re
 import shutil
 import tarfile
@@ -9,14 +11,16 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
+from suspectra.findings import clean
 from suspectra.install import InstallError, fetch
 from suspectra.snapshot import MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, IntakeError
 
 NAME = re.compile(r"[A-Za-z0-9._-]{1,100}")
 RESERVED = re.compile(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?")
 MAX_LISTED = 12
+MAX_MISSING = 50
 
 
 @dataclass(frozen=True)
@@ -30,6 +34,11 @@ class Place:
     def archive(self) -> str:
         return f"https://codeload.github.com/{self.owner}/{self.repo}/tar.gz/{self.ref}"
 
+    def listing(self, commit: str) -> str:
+        """GitHub's own list of the files in this folder, for exactly this version."""
+        inside = f":{quote(self.folder)}" if self.folder else ""
+        return f"https://api.github.com/repos/{self.owner}/{self.repo}/git/trees/{commit}{inside}?recursive=1"
+
     def link(self, folder: str) -> str:
         return f"https://github.com/{self.owner}/{self.repo}/tree/{self.ref}/{folder}"
 
@@ -39,6 +48,9 @@ class Fetched:
     folder: Path
     unread: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    commit: str = ""
+    # Every file in the download, with the fingerprints Git would give it. None when it was not stored.
+    seen: dict[str, set[str] | None] = field(default_factory=dict)
 
 
 def is_link(target: str) -> bool:
@@ -90,10 +102,10 @@ def _unpack(data: bytes, wanted: str, result: Fetched) -> list[str]:
         whole.seek(0)
         with tarfile.open(fileobj=whole, mode="r|gz") as archive:
             for member in archive:
-                if commit := member.pax_headers.get("comment"):
-                    note = f"downloaded from GitHub, version {commit[:12]}"
-                    if note not in result.notes and re.fullmatch(r"[0-9a-f]{40}", commit):
-                        result.notes.append(note)
+                commit = member.pax_headers.get("comment", "")
+                if not result.commit and re.fullmatch(r"[0-9a-f]{40}", commit):
+                    result.commit = commit
+                    result.notes.append(f"downloaded from GitHub, version {commit[:12]}")
                 full = PurePosixPath(*PurePosixPath(member.name).parts[1:])  # GitHub's top folder
                 total += member.size
                 files += 1
@@ -106,6 +118,7 @@ def _unpack(data: bytes, wanted: str, result: Fetched) -> list[str]:
                 if full.parts[: len(prefix)] != prefix or len(full.parts) == len(prefix):
                     continue
                 path = PurePosixPath(*full.parts[len(prefix) :])
+                result.seen.setdefault(path.as_posix(), None)
                 if not member.isreg():
                     result.unread.append(f"{path} (a link; links are not followed)")
                 elif not _usable(path):
@@ -116,11 +129,49 @@ def _unpack(data: bytes, wanted: str, result: Fetched) -> list[str]:
                     target = result.folder.joinpath(*path.parts)
                     try:
                         target.parent.mkdir(parents=True, exist_ok=True)
+                        body = reader.read()
                         with target.open("xb") as writer:
-                            shutil.copyfileobj(reader, writer)
+                            writer.write(body)
+                        result.seen[path.as_posix()] = {
+                            _git_name(body),
+                            _git_name(body.replace(b"\r\n", b"\n")),
+                        }
                     except OSError:
                         result.unread.append(f"{path} (could not be stored on this computer)")
     return skills
+
+
+def _git_name(body: bytes) -> str:
+    """The fingerprint Git gives to a file with this content."""
+    return hashlib.sha1(b"blob %d\0" % len(body) + body, usedforsecurity=False).hexdigest()
+
+
+def _compare(place: Place, result: Fetched) -> None:
+    """An author can keep files out of GitHub's download that everyone who installs with Git still gets."""
+    unsure = "GitHub's own list of files (not available, so files may be missing from this download)"
+    if not result.commit:
+        result.unread.append(unsure)
+        return
+    try:
+        answer = json.loads(fetch(place.listing(result.commit)))
+        entries = [(str(e["path"]), str(e["type"]), str(e["sha"])) for e in answer["tree"]]
+        whole = answer["truncated"] is False
+    except (InstallError, ValueError, KeyError, TypeError):
+        result.unread.append(unsure)
+        return
+    problems = []
+    for path, kind, sha in entries:
+        if kind == "commit":
+            problems.append(f"{path}/ (another repository inside this one; it was not downloaded)")
+        elif kind == "blob" and path not in result.seen:
+            problems.append(f"{path} (in the repository, but its author keeps it out of the download)")
+        elif kind == "blob" and (known := result.seen[path]) is not None and sha not in known:
+            problems.append(f"{path} (the repository has another version of it than the download)")
+    result.unread += problems[:MAX_MISSING]
+    if len(problems) > MAX_MISSING:
+        result.unread.append(f"{len(problems) - MAX_MISSING} more files that differ from the repository")
+    if not whole:
+        result.unread.append("part of the repository (GitHub's list of files is too long to compare)")
 
 
 @contextmanager
@@ -144,9 +195,10 @@ def download(link: str) -> Iterator[Fetched]:
             raise IntakeError("That folder does not exist in the repository, or it is empty.")
         here = [s for s in skills if not place.folder or f"{s}/".startswith(f"{place.folder}/")]
         if len(here) > 1 and (place.folder or ".") not in here:
-            shown = "\n".join(f"  {place.link(s)}" for s in sorted(here)[:MAX_LISTED])
+            shown = "\n".join(f"  {clean(place.link(s))}" for s in sorted(here)[:MAX_LISTED])
             more = f"\n  and {len(here) - MAX_LISTED} more" if len(here) > MAX_LISTED else ""
             raise IntakeError(f"There are {len(here)} skills here. Choose one:\n{shown}{more}")
+        _compare(place, result)
         yield result
     finally:
         shutil.rmtree(work, ignore_errors=True)

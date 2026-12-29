@@ -145,7 +145,7 @@ def test_reading_only_never_starts_the_box(write, monkeypatch):
     monkeypatch.setitem(runner.ENGINES, "skill", [engine(lambda job: Answer()), box])
     folder = str(write({"a.py": "1"}))
     result = CliRunner().invoke(cli.app, ["skill", folder, "--read-only"])
-    assert result.exit_code == 0
+    assert result.exit_code == 3  # a program that only looks at the code must see it was not complete
     assert type(box).calls == 0
     assert "were not run" in " ".join(result.stdout.split())
     result = CliRunner().invoke(cli.app, ["skill", folder])

@@ -19,7 +19,7 @@ MAX_TEXT = 20_000
 MAX_FRAMES = 3
 
 
-def ocr(picture: Image.Image, layout: str) -> str:
+def ocr(picture: Image.Image, layout: str, problems: list[str]) -> str:
     data = io.BytesIO()
     picture.save(data, "PNG")
     done = subprocess.run(
@@ -28,18 +28,29 @@ def ocr(picture: Image.Image, layout: str) -> str:
         capture_output=True,
         timeout=25,
     )
-    return done.stdout.decode("utf-8", "replace")[:MAX_TEXT]
+    if done.returncode:
+        problems.append("could not be read by the text reader")
+    return cut(done.stdout.decode("utf-8", "replace"), problems)
 
 
-def read(data: bytes) -> list[str]:
+def cut(text: str, problems: list[str]) -> str:
+    if len(text) > MAX_TEXT:
+        problems.append("has more text than was read")
+    return text[:MAX_TEXT]
+
+
+def read(data: bytes) -> tuple[list[str], list[str]]:
+    """The texts in the picture, and everything that was not read."""
     texts: list[str] = []
+    problems: list[str] = []
     with Image.open(io.BytesIO(data)) as picture:
         # Words can also sit in the picture's description, where nobody looks.
         described = [str(v) for v in picture.info.values() if isinstance(v, str)]
         described += [str(v) for v in picture.getexif().values() if isinstance(v, str)]
-        texts += [t[:MAX_TEXT] for t in described]
+        texts += [cut(t, problems) for t in described]
         for number, frame in enumerate(ImageSequence.Iterator(picture)):
             if number >= MAX_FRAMES:
+                problems.append(f"is a moving picture, and only its first {MAX_FRAMES} frames were read")
                 break
             colour = frame.convert("RGBA")
             page = Image.new("RGBA", colour.size, "white")
@@ -47,10 +58,10 @@ def read(data: bytes) -> list[str]:
             grey = page.convert("L")
             if max(grey.size) < 1600:
                 grey = grey.resize((grey.width * 2, grey.height * 2), Image.Resampling.LANCZOS)
-            texts.append(ocr(grey, "3"))
+            texts.append(ocr(grey, "3", problems))
             # Text in almost the same colour as its background: spread the shades apart first.
-            texts.append(ocr(ImageOps.equalize(grey), "11"))
-    return [t for t in dict.fromkeys(texts) if t.strip()]
+            texts.append(ocr(ImageOps.equalize(grey), "11", problems))
+    return [t for t in dict.fromkeys(texts) if t.strip()], list(dict.fromkeys(problems))
 
 
 def main() -> None:
@@ -59,7 +70,8 @@ def main() -> None:
         for member in archive:
             reader = archive.extractfile(member)
             try:
-                answer[member.name] = {"texts": read(reader.read() if reader else b""), "problem": ""}
+                texts, problems = read(reader.read() if reader else b"")
+                answer[member.name] = {"texts": texts, "problem": " and ".join(problems)}
             except subprocess.TimeoutExpired:
                 answer[member.name] = {"texts": [], "problem": "took too long to read"}
             except Exception as error:  # a damaged or hostile picture must not stop the others

@@ -90,9 +90,23 @@ def _digest(files: dict[str, str]) -> str:
 
 
 def _hash_folder(folder: Path) -> dict[str, str]:
-    skip = "__pycache__"
-    files = (p for p in folder.rglob("*") if p.is_file() and skip not in p.parts)
+    files = (p for p in folder.rglob("*") if p.is_file())
     return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+
+
+def _list_folder(folder: Path) -> dict[str, str]:
+    """Every file with its size and the moment it was last changed. Quick, even for thousands of files."""
+    seen, waiting = {}, [str(folder)]
+    while waiting:
+        with os.scandir(waiting.pop()) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    waiting.append(entry.path)
+                    continue
+                about = entry.stat(follow_symlinks=False)
+                path = Path(entry.path).relative_to(folder).as_posix()
+                seen[path] = f"{about.st_size} {about.st_mtime_ns}"
+    return seen
 
 
 class Toolbox:
@@ -113,12 +127,20 @@ class Toolbox:
             return self.place(pin) / ("Scripts" if os.name == "nt" else "bin") / (pin.program + suffix)
         return self.place(pin) / (pin.program + suffix)
 
-    def _checked_part(self, pin: Pin) -> Path:
-        """The files whose fingerprints are compared before each use."""
+    def _fingerprints(self, pin: Pin) -> dict[str, str]:
+        """What is compared before each use.
+
+        SkillSpector comes with about 14,000 files of other packages. Reading them all could take minutes, so
+        for those only the size and the time of the last change are compared.
+        """
+        place = self.place(pin)
         if pin is not pins.SKILLSPECTOR:
-            return self.place(pin)
-        found = [p for p in self.place(pin).rglob("site-packages") if p.is_dir()]
-        return (found[0] if found else self.place(pin)) / "skillspector"
+            return _hash_folder(place)
+        seen = _list_folder(place)
+        for package in (*place.glob("Lib/site-packages"), *place.glob("lib/python*/site-packages")):
+            own = _hash_folder(package / "skillspector")
+            seen |= {f"{package.relative_to(place).as_posix()}/skillspector/{p}": s for p, s in own.items()}
+        return seen
 
     def _box_state(self) -> State:
         try:
@@ -142,7 +164,7 @@ class Toolbox:
         if not record.is_file() or not self.place(pin).is_dir():
             return State.MISSING
         try:
-            same = json.loads(record.read_text("utf-8")) == _hash_folder(self._checked_part(pin))
+            same = json.loads(record.read_text("utf-8")) == self._fingerprints(pin)
         except (OSError, ValueError):
             return State.CHANGED
         return State.READY if same else State.CHANGED
@@ -162,7 +184,7 @@ class Toolbox:
             self._install_skillspector(place)
         else:
             self._install_files(pin, place)
-        record = json.dumps(_hash_folder(self._checked_part(pin)))
+        record = json.dumps(self._fingerprints(pin))
         self._record(pin).write_text(record, "utf-8")
 
     def _install_files(self, pin: Pin, place: Path) -> None:
@@ -195,6 +217,7 @@ class Toolbox:
         tool = uv.find_uv_bin()
         python = place / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         options = ["--require-hashes", "--no-build", "--no-deps", "--no-config", "--link-mode=copy"]
+        options += ["--compile-bytecode"]  # nothing is written later, so any change after this is noticed
         for step in (
             [tool, "venv", "--no-config", "--python", sys.executable, str(place)],
             [tool, "pip", "install", *options, "--python", str(python), "-r", str(LOCK)],

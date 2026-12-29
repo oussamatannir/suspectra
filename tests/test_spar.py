@@ -4,8 +4,9 @@ import itertools
 import json
 
 import pytest
+from typer.testing import CliRunner
 
-from suspectra import spar
+from suspectra import cli, spar
 from suspectra.findings import Proof, Status
 from suspectra.process import Done, EngineFailure
 from suspectra.snapshot import IntakeError
@@ -71,7 +72,7 @@ def test_the_network_is_internal_and_no_port_is_ever_published():
     assert "com.docker.network.bridge.gateway_mode_ipv4=isolated" in spar.network_args("n")
     app = spar.app_args("n", "app", "img", {"PORT": "3000"})
     db = spar.db_args("n", "db", "pg", "pw")
-    prober = spar.prober_args("n", "http://app:3000", "box", CONTRACT)
+    prober = spar.prober_args("n", "probe", "http://app:3000", "box", CONTRACT)
     for args in (app, db, prober):
         assert "--network=n" in args
         assert not any(a in ("-p", "--publish") or a.startswith(("-p", "--publish")) for a in args)
@@ -98,11 +99,114 @@ def test_everything_started_is_torn_down_even_when_the_prober_fails(tmp_path, mo
         spar.run_sparring(app_folder(tmp_path), CONTRACT, "box")
     verbs = [(c[0], c[1] if len(c) > 1 else "") for c in calls]
     assert ("network", "create") in verbs
-    # Both containers and the built image are removed, and the network last.
+    # The prober goes first, then the app and the built image, and the network last. Nothing stays behind.
+    names = {c[-1].split("-")[1] for c in calls if c[0] == "rm"}
+    assert names == {"prober", "db", "app"}
+    assert next(c for c in calls if c[0] == "rm")[-1].startswith("spar-prober-")
+    assert all("--volumes" in c for c in calls if c[0] == "rm")
     removed = [c for c in calls if c[0] in ("rm", "image", "network") and ("--force" in c)]
     assert any(c[0] == "rm" for c in removed)  # containers
     assert any(c[:2] == ["image", "rm"] for c in removed)  # the app image we built
     assert calls[-1][:2] == ["network", "rm"]
+
+
+def test_everything_else_is_still_removed_when_one_step_takes_too_long(tmp_path, monkeypatch):
+    calls = []
+
+    def fake(args, timeout=30, stdin=b""):
+        calls.append(list(args))
+        if args[0] == "rm" or "--entrypoint=python" in args:
+            raise EngineFailure("took longer than 60 seconds and was stopped")
+        return Done(0, CLOSED if args[:2] == ["network", "inspect"] else b"", "")
+
+    monkeypatch.setattr(spar.docker, "call", fake)
+    with pytest.raises(EngineFailure):
+        spar.run_sparring(app_folder(tmp_path), CONTRACT, "box")
+    assert sum(c[0] == "rm" for c in calls) == 3
+    assert calls[-1][:2] == ["network", "rm"]
+
+
+FROM = "FROM node:24-slim\n"
+
+
+@pytest.mark.parametrize(
+    "dockerfile",
+    [
+        FROM + "ADD http://host.docker.internal:18765/x /x",
+        FROM + "add --chown=node https://a.example/x /x",
+        FROM + "ARG U=http://a.example\nADD $U /x",
+        FROM + "ONBUILD  ADD http://a.example/x /x",
+        FROM + "AD\\\nD http://a.example/x /x",
+        FROM + "ONBUILD \\  \n# a comment\n\nADD http://a.example/x /x",
+        "# syntax=evil.example/frontend\n" + FROM,
+        "#!/x\n# Syntax = docker.io/evil/dockerfile:1\n" + FROM,
+        "// syntax=evil/frontend\n" + FROM,
+        '{"syntax": "evil/frontend"}',
+        "\ufeff# syntax=docker/dockerfile-evil\n" + FROM,
+        "# escape=`\n" + FROM + "AD`\nD http://a.example/x /x",
+    ],
+)
+def test_a_build_that_would_fetch_from_outside_is_refused(tmp_path, dockerfile):
+    with pytest.raises(IntakeError, match="Dockerfile"):
+        spar.read_contract(app_folder(tmp_path, dockerfile=dockerfile))
+
+
+@pytest.mark.parametrize(
+    "dockerfile",
+    [
+        "# syntax=docker/dockerfile:1.7\n" + FROM + "COPY . /app\nRUN echo ADD \\\n  && true",
+        "# An address: http://a.example\r\n" + FROM.replace("\n", "\r\n") + "COPY add.js ./\r\n",
+    ],
+)
+def test_an_ordinary_dockerfile_is_accepted(tmp_path, dockerfile):
+    assert spar.read_contract(app_folder(tmp_path, dockerfile=dockerfile))["port"] == 3000
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"port": "abc"},
+        {"port": 0},
+        {"port": 70000},
+        {"env": {"A": 1}},
+        {"env": ["A"]},
+        {"env": {"A=B": "1"}},
+        {"image": "--privileged"},
+        {"db_image": "a b"},
+        {"database": "mysql"},
+        {"auth_header": "X: y\r\nZ"},
+        {"signup": {"method": "TRACE", "path": "/signup"}},
+        {"chekcs": []},
+        {"checks": [{"id": "x", "type": "admin_only"}]},
+        {"checks": [{"id": "x", "type": "admin_only", "request": {"path": "/a"}, "admin_txt": "All"}]},
+        {"checks": [{"id": 1, "type": "admin_only", "request": {"path": "/a"}}]},
+        {"checks": [CONTRACT["checks"][4] | {"times": 100_000}]},
+    ],
+)
+def test_a_bad_value_is_wrong_use_and_never_looks_like_a_result(tmp_path, change):
+    folder = app_folder(tmp_path, {**CONTRACT, **change})
+    done = CliRunner().invoke(cli.app, ["spar", str(folder)])
+    assert done.exit_code == 2, done.output
+    assert "suspectra.json" in " ".join(done.output.split())
+
+
+def test_a_named_image_is_never_downloaded():
+    assert "--pull=never" in spar.app_args("n", "a", "someone/app", {})
+    assert "--pull=never" in spar.db_args("n", "d", "someone/db", "pw")
+    assert "--pull=never" not in spar.db_args("n", "d", spar.DEFAULT_DB_IMAGE, "pw")
+
+
+def test_a_crash_never_looks_like_a_result(monkeypatch, capsys):
+    def crash():
+        raise RuntimeError("oops \x1b[2J")
+
+    monkeypatch.setattr(cli, "app", crash)
+    monkeypatch.delenv("SUSPECTRA_DEBUG", raising=False)
+    with pytest.raises(SystemExit) as stopped:
+        cli.main()
+    assert stopped.value.code == 3
+    told = capsys.readouterr().err
+    assert "nothing was decided" in told and "\x1b" not in told
 
 
 @pytest.mark.parametrize(

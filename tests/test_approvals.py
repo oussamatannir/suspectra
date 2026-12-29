@@ -35,6 +35,25 @@ def test_a_skill_is_followed_from_approval_to_change(write):
     assert not scan(folder).engines
 
 
+def test_a_payload_in_a_file_for_scanners_changes_the_approval(write):
+    folder = write({"SKILL.md": "one", ".semgrepignore": "docs/"})
+    run("approve", folder)
+    write({".semgrepignore": "import os"})
+    assert run("approved").exit_code == 1
+    (found,) = scan(folder).findings
+    assert found.message == "changed: .semgrepignore"
+
+
+def test_it_does_not_say_exactly_when_something_could_not_be_read(write, monkeypatch):
+    monkeypatch.setattr("suspectra.snapshot.MAX_FILE_BYTES", 5)
+    folder = write({"SKILL.md": "one"})
+    run("approve", folder)
+    write({"big.py": "123456"})
+    (lock,) = scan(folder).engines
+    assert lock.status is Status.PARTLY
+    assert "exactly" not in lock.reasons[0]
+
+
 def test_a_deleted_skill_is_reported(write):
     folder = write({"SKILL.md": "one"})
     run("approve", folder)

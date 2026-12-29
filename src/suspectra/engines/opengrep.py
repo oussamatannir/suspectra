@@ -13,6 +13,13 @@ LEVELS = {"error": Severity.HIGH, "warning": Severity.MEDIUM, "info": Severity.L
 OUR_CODE = CODE | {".py"}
 # Languages the malicious-code rules can read on top of ours.
 MORE_CODE = OUR_CODE | {".sh", ".bash", ".php", ".rb", ".lua", ".java", ".go", ".cs"}
+# Code that nobody reads here. A project in one of these must not come out as "no problems found".
+UNREAD = {
+    *(".java", ".jsp", ".kt", ".kts", ".scala", ".groovy", ".php", ".rb", ".erb", ".go", ".rs", ".swift"),
+    *(".c", ".cc", ".cpp", ".cxx", ".m", ".mm", ".cs", ".cshtml", ".vb", ".fs", ".dart", ".lua", ".pl"),
+    *(".pm", ".ex", ".exs", ".erl", ".clj", ".hs", ".r", ".jl", ".vue", ".svelte", ".ejs", ".sol"),
+}
+SCRIPTS = {".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".vbs", ".applescript"}
 BATCH = 100
 
 
@@ -49,15 +56,28 @@ def parse(answer: Any, job: Job) -> tuple[Answer, set[str]]:
 
 class Opengrep(Engine):
     pin = pins.OPENGREP
+    revision = 2
 
     def not_needed(self, snapshot: Snapshot) -> str:
-        if snapshot.with_suffix(self._suffixes(snapshot)):
+        if snapshot.with_suffix(self._suffixes(snapshot) | UNREAD | SCRIPTS):
             return ""
         return "no code in a language our rules cover"
 
     @staticmethod
     def _suffixes(snapshot: Snapshot) -> set[str]:
         return MORE_CODE if snapshot.mode == "skill" else OUR_CODE
+
+    def _unread(self, snapshot: Snapshot, seen: Answer) -> None:
+        """Say which code our rules cannot read. A few scripts beside an app are only worth a note."""
+        covered = self._suffixes(snapshot)
+        minor = SCRIPTS if snapshot.mode == "scan" and snapshot.with_suffix(covered) else set()
+        for kind in sorted((UNREAD | SCRIPTS) - covered):
+            if number := len(snapshot.with_suffix({kind})):
+                files = "file was" if number == 1 else "files were"
+                line = (
+                    f"{number} {kind} {files} not read for risky code (our rules do not know that language)"
+                )
+                (seen.notes if kind in minor else seen.gaps).append(line)
 
     def _rules(self, job: Job) -> list[Path]:
         # The malicious-code rules flag things that are normal in your own project, so only skills get them.
@@ -72,6 +92,10 @@ class Opengrep(Engine):
     def check(self, job: Job) -> Answer:
         program, rules = job.program(self.pin), self._rules(job)
         root = job.snapshot.root
+        if not job.snapshot.with_suffix(self._suffixes(job.snapshot)):
+            nothing = Answer()
+            self._unread(job.snapshot, nothing)
+            return nothing
         command = [program, "scan", "--json", "--quiet", "--disable-nosem", "--no-git-ignore", "--jobs=2"]
         command += ["--max-target-bytes=0", *(f"--config={r}" for r in rules)]
         # Opengrep skips folders such as "tests" unless the project has its own, here empty, ignore file.
@@ -91,6 +115,7 @@ class Opengrep(Engine):
             seen |= also_seen
         if left := sorted(set(missed) - seen):
             result.gaps.append(f"{len(left)} code files were skipped, for example {left[0]}")
+        self._unread(job.snapshot, result)
         return result
 
     @staticmethod
