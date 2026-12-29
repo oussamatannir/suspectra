@@ -1,6 +1,6 @@
 # Third-party software
 
-Suspectra's own code is under the Apache License 2.0 (see `LICENSE`). It contains no code from the tools
+Suspectra's own code is under the MIT License (see `LICENSE`). It contains no code from the tools
 below. `suspectra doctor --install` downloads them from their makers onto the user's own computer, and
 Suspectra starts them as separate programs. Each keeps its own licence.
 

@@ -34,7 +34,7 @@ LOCKS = (
     "--env=OMP_THREAD_LIMIT=2",
 )
 
-IMAGES = Pin(name="Text in pictures", version=__version__, licence="Apache-2.0", page=BOX.page)
+IMAGES = Pin(name="Text in pictures", version=__version__, licence="MIT", page=BOX.page)
 
 
 class Text(BaseModel):

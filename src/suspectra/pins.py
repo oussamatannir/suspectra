@@ -167,7 +167,7 @@ APIIRO = Pin(
 BOX = Pin(
     name="Sealed test run",
     version=__version__,
-    licence="Apache-2.0",
+    licence="MIT",
     page="https://github.com/oussamatannir/suspectra",
 )
 

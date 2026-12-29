@@ -449,7 +449,7 @@ def _in_order(snapshot: Snapshot) -> list[str]:
 WORDING = Pin(
     name="Suspectra wording",
     version=__version__,
-    licence="Apache-2.0",
+    licence="MIT",
     page="https://github.com/oussamatannir/suspectra",
 )
 
