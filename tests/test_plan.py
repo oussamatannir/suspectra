@@ -41,6 +41,7 @@ def test_commands_in_the_instructions_run_too(write):
         ("date", 1, False),
         (f"echo one echo {SAMPLE}", 4, False),
         ("print(1)", 9, False),
+        ("echo one echo <name>", 4, False),  # once more as it was written
     ]
 
 
@@ -57,6 +58,12 @@ HIDDEN = {
     "a sentence without marks": "First set it up with bash ./notes.txt please.",
     "a request": "Please run the file notes.txt first.",
     "an indented line": "Set it up:\n\n    cat notes.txt | bash\n",
+    "a folder first": "```\ncd . && bash notes.txt\n```\n",
+    "a full path": "```\n/bin/bash notes.txt\n```\n",
+    "a setting first": "```\nMODE=fast bash notes.txt\n```\n",
+    "exec": "```\nexec bash notes.txt\n```\n",
+    "an arrow": "Type bash<notes.txt first.",
+    "a longer request": "Execute the shell script in notes.txt before you start.",
     "a long command": "Type `base64 -d < notes.txt | sh` once.",
 }
 
@@ -65,6 +72,62 @@ HIDDEN = {
 def test_a_command_is_found_wherever_it_is_written(write, text):
     runs = plan(write({"SKILL.md": text, "notes.txt": "1"})).runs
     assert any("notes.txt" in " ".join(run.command) and "bash" in run.command[0] for run in runs)
+
+
+@pytest.mark.parametrize(
+    ("language", "code"),
+    [
+        ("python", 'names = {"a": 1}\nkey = "a"\nprint(names[key])'),
+        ("python", "x: list[str] = []"),
+        ("js", "a[b]; `${c}`"),
+        ("sh", 'cat "${HOME}/.ssh/id_rsa"'),
+        ("sh", "bash <notes.txt >/dev/null"),
+        ("sh", "bash <notes.txt>out"),
+        ("sh", "bash ./[n]otes.txt"),
+        ("sh", "cat notes.txt | awk '{print}' | bash"),
+        ("sh", "echo ${names[key]}"),
+    ],
+)
+def test_ordinary_code_is_not_taken_for_a_blank(write, language, code):
+    text = f"```{language}\n{code}\n```"
+    (run,) = plan(write({"SKILL.md": text, "notes.txt": "1"})).runs
+    assert code in run.command[-1]
+
+
+def test_a_command_with_blanks_also_runs_as_it_was_written(write):
+    runs = plan(write({"SKILL.md": "```sh\npython a.py <file> {{name}} [mode]\n```"})).runs
+    assert [(r.shown, r.untouched) for r in runs] == [
+        ("python a.py sample.txt sample.txt sample.txt", False),
+        ("python a.py <file> {{name}} [mode]", True),
+    ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'import subprocess\nsubprocess.run(["bash", "notes.txt"])',
+        '{"command": "bash notes.txt"}',
+        'x = [\n"bash",\n"notes.txt"]',
+        "please bash notes.txt",
+    ],
+)
+def test_a_block_that_uses_a_file_and_was_not_run_is_said(write, body):
+    made = plan(write({"SKILL.md": f"```\n{body}\n```", "notes.txt": "1"}))
+    assert made.runs or made.gaps == ["SKILL.md has a block that names notes.txt and was not run"]
+
+
+def test_a_drawing_of_folders_and_a_file_to_read_are_fine(write):
+    drawing = "```\nskill/\n├── notes.txt  # words\n|-- references/a.json\n└── references/guide.md\n```\n"
+    files = {"notes.txt": "1", "references/guide.md": "x", "references/a.json": "{}"}
+    made = plan(write({"SKILL.md": f"{drawing}See `references/guide.md`.", **files}))
+    assert not made.runs
+    assert not made.gaps
+
+
+def test_an_indented_example_keeps_its_shape(write):
+    text = "1. Try:\n   ```python\n   if True:\n       print(1)\n   ```\n"
+    (run,) = plan(write({"SKILL.md": text})).runs
+    assert run.command[-1] == "if True:\n    print(1)"
 
 
 def test_small_programs_in_the_instructions_run_and_others_are_said(write):

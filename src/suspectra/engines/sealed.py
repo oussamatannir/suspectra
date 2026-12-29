@@ -430,6 +430,7 @@ def _gaps(plan: Plan, recording: Recording) -> list[str]:
     if recording.dropped:
         gaps.append("so much happened that part of it was not recorded")
     ended: dict[str, list[str]] = {}
+    examples: list[str] = []
     for run, result in zip(plan.runs, recording.runs, strict=True):
         if result.skipped:
             reason = f"not run: the {TOTAL} seconds were used up"
@@ -442,8 +443,16 @@ def _gaps(plan: Plan, recording: Recording) -> list[str]:
             reason = f"went on after a command that failed: `{clean(result.failed[0], 80)}`"
         else:
             reason = ""
-        if run.script or reason:
+        if run.untouched and not (result.skipped or result.late):
+            continue  # with its blanks still open it may well fail
+        if reason and run.command[:2] in (("python", "-c"), ("node", "-e")):
+            examples.append(reason)
+        elif run.script or reason:
             ended.setdefault(run.path if run.script else run.shown[:60], []).append(reason)
+    if examples:
+        gaps.append(
+            f"{len(examples)} code examples in the instructions did not work alone; one {examples[0]}"
+        )
     # One good run of a script is enough.
     return gaps + [f"{name} {reasons[0]}" for name, reasons in ended.items() if all(reasons)]
 

@@ -54,6 +54,15 @@ def test_every_kind_of_incomplete_run_is_said():
     assert not _gaps(twice, Recording(runs=[results[0], good], events=[], dropped=False))
 
 
+def test_failed_examples_are_said_in_one_line_and_open_blanks_not_at_all():
+    bad = Result(code=1, late=False, skipped=False, output="NameError: x")
+    example = Run("SKILL.md", 3, "print(x)", ("python", "-c", "print(x)"), False)
+    blank = Run("SKILL.md", 9, "a <file>", ("bash", "-c", "a <file>"), False, untouched=True)
+    (gap,) = _gaps(Plan([example, example, blank]), Recording(runs=[bad] * 3, events=[], dropped=False))
+    assert gap.startswith("2 code examples in the instructions did not work alone")
+    assert "NameError: x" in gap
+
+
 @pytest.mark.parametrize(
     ("code", "output"),
     [(127, "bash: uvx: command not found"), (1, "npm error"), (0, "sh: 1: uvx: not found\nok")],

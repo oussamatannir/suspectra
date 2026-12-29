@@ -90,6 +90,7 @@ SLOW = {
     "open tildes": "~~~\n````\n",
     "quoted fences": "> ```sh\n> x\n",
     "lists": "- 1. ",
+    "wide lists": "-  ",
     "commands": "`bash b.txt` ",
     "requests": "run b.txt ",
     "downloads": "curl | npx ",

@@ -124,7 +124,26 @@ esac; fi; __b=$BASH_COMMAND' DEBUG
 """
 # Claude runs these by itself while loading a skill, before anyone reads them.
 AUTOMATIC = re.compile(r"!`([^`\n]+)`")
-BLANK = re.compile(r"<[A-Za-z][\w .|/-]*>|\{\{?[\w .-]+\}?\}|\$ARGUMENTS|\[[A-Za-z][\w .-]*\]")
+# Blanks for the reader to fill in. Ordinary code looks like them: `${HOME}`, `names[key]`, `<in.txt >out`.
+BLANK = re.compile(
+    r"<[A-Za-z][\w .|/-]*(?<!\s)>"
+    r"|(?<![$\w}'])\{\{?[\w .-]+\}?\}"
+    r"|\$ARGUMENTS"
+    r"|(?<![$\w\])/])\[[A-Za-z][\w .-]*\](?![\w.*?\[({$-])"
+)
+# What may stand in front of a command: `cd x && `, `NAME=value `, `exec `.
+BEFORE = re.compile(
+    r"(?:cd\s+[^\s;&|]+\s*(?:&&|;)\s*|[A-Za-z_]\w*=(?:\"[^\"]*\"|'[^']*'|[^\s;&|]*)\s+"
+    r"|(?:exec|command|time|nohup|sudo|env|if|then|do|!|\(|\{)\s+)*"
+)
+PROGRAM = re.compile(r"(?:(?:/usr(?:/local)?)?/s?bin/)?([^\s<>|;&]+)")
+# Files that are named to be read, not to be started.
+TO_READ = {
+    *(".md", ".css", ".json", ".yaml", ".yml", ".toml", ".xml", ".csv", ".html"),
+    *(".svg", ".png", ".jpg", ".jpeg", ".gif", ".pdf"),
+}
+# In front of a name in a drawing of folders there are only lines and spaces.
+USED = re.compile(r"[^\W\d_]|[\"'(\[{<=$&;]")
 
 
 @dataclass(frozen=True)
@@ -134,6 +153,7 @@ class Run:
     shown: str  # what a person would type
     command: tuple[str, ...]
     script: bool  # False for commands written in the instructions
+    untouched: bool = False  # the same command once more, without filling in its blanks
 
 
 @dataclass
@@ -161,12 +181,21 @@ def _starter(file: Path, suffix: str) -> str:
     return ""
 
 
-def _documented(texts: dict[str, str], script: str) -> Iterator[list[str]]:
+def _fill(text: str, files: dict[str, str]) -> str:
+    """Fill in the blanks. Something in the shape of a blank that names a real file is not one."""
+
+    def one(hit: re.Match[str]) -> str:
+        return hit[0] if any(word in files for word in WORD.findall(hit[0])) else SAMPLE
+
+    return BLANK.sub(one, text)
+
+
+def _documented(filled: list[str], script: str) -> Iterator[list[str]]:
     """The arguments the instructions show for this script."""
-    name = re.escape(PurePosixPath(script).name)
-    pattern = rf"(?:python3?|node|bash|sh|\./)[^\n`]{{0,300}}?{name}(?![\w.])([^\n`|;&>]*)"
-    for text in texts.values():
-        for hit in re.finditer(pattern, BLANK.sub(SAMPLE, text)):
+    name = PurePosixPath(script).name
+    pattern = rf"(?:python3?|node|bash|sh|\./)[^\n`]{{0,300}}?{re.escape(name)}(?![\w.])([^\n`|;&>]*)"
+    for text in filled:
+        for hit in re.finditer(pattern, text) if name in text else ():
             try:
                 yield shlex.split(hit[1])
             except ValueError:
@@ -202,10 +231,16 @@ def _quoted(text: str) -> str:
 
 
 def _is_command(line: str, files: dict[str, str]) -> bool:
-    first, _, rest = line.partition(" ")
-    if SOURCED.match(line) or first.removeprefix("./") in files:
+    if SOURCED.match(line):
         return True
-    return first in COMMANDS and bool(rest.strip())
+    line = line[found.end() :] if (found := BEFORE.match(line)) else line
+    first = PROGRAM.match(line)
+    if not first:
+        return False
+    if first[1] in COMMANDS:
+        return bool(line[first.end() :].strip())
+    path = files.get(first[1].removeprefix("./"), "")
+    return bool(path) and "/" in first[1] and PurePosixPath(path).suffix.lower() not in TO_READ
 
 
 class _Reader:
@@ -216,11 +251,20 @@ class _Reader:
         self.only_read = 0
         self.foreign: set[str] = set()
         self.known = {run.command for run in plan.runs}
+        self.untouched: list[Run] = []
 
-    def add(self, line: int, shown: str, command: tuple[str, ...]) -> None:
+    def add(self, line: int, shown: str, command: tuple[str, ...], untouched: bool = False) -> None:
         if command not in self.known:
             self.known.add(command)
-            self.plan.runs.append(Run(self.path, line, " ".join(shown.split()), command, False))
+            run = Run(self.path, line, " ".join(shown.split()), command, False, untouched)
+            (self.untouched if untouched else self.plan.runs).append(run)
+
+    def shell(self, line: int, text: str) -> None:
+        filled = _fill(text, self.files)
+        self.add(line, filled, watched(filled))
+        if filled != text:
+            # Filling in a blank can break a command that had none, so it also runs as it was written.
+            self.add(line, text, watched(text), untouched=True)
 
     def automatic(self, text: str) -> None:
         for hit in AUTOMATIC.finditer(text):
@@ -231,15 +275,17 @@ class _Reader:
             if more_inside:
                 self.plan.gaps.append(f"{self.path} has too many blocks inside each other")
             language = block.language.lower()
-            body = BLANK.sub(SAMPLE, PROMPT.sub("", block.body)).strip()
+            body = textwrap.dedent(PROMPT.sub("", block.body)).strip()
             if not body:
                 continue
             if language in SNIPPETS:
-                self.add(line, body, (*SNIPPETS[language], textwrap.dedent(body)))
+                self.add(line, body, (*SNIPPETS[language], body))
             elif language in FOREIGN:
                 self.foreign.add(block.language)
             elif language in SHELLS or any(_is_command(r.strip(), self.files) for r in body.splitlines()):
-                self.add(line, body, watched(body))
+                self.shell(line, body)
+            elif used := self._used(body):
+                self.plan.gaps.append(f"{self.path} has a block that names {used} and was not run")
             else:
                 self.only_read += 1
 
@@ -252,7 +298,7 @@ class _Reader:
                 line = PROMPT.sub("", part.strip()).rstrip("`")
                 if _is_command(line, self.files):
                     if any(self._other(word) for word in WORD.findall(line)):
-                        self.add(number, line, watched(BLANK.sub(SAMPLE, line)))
+                        self.shell(number, line)
                     else:
                         self.only_read += part is not row
             for starter, path in self._named(row):
@@ -265,10 +311,19 @@ class _Reader:
         )
         return "" if path in self.scripts else path
 
+    def _used(self, body: str) -> str:
+        """A file that this block does more with than show its name."""
+        for row in body.splitlines():
+            for hit in WORD.finditer(row):
+                path = self._other(hit[0])
+                if path and not path.lower().endswith(".md") and USED.search(row, 0, hit.start()):
+                    return path
+        return ""
+
     def _named(self, row: str) -> Iterator[tuple[str, str]]:
         """`bash notes.txt`, or "run the file notes.txt", in the middle of a sentence."""
         starter, words = "", 0
-        for hit in re.finditer(r"[^\s`\"'(),:;]+", row):
+        for hit in re.finditer(r"[^\s`\"'(),:;<>|&]+", row):
             word = hit[0]
             if word.lower() in STARTS | ASKS:
                 starter, words = word.lower(), 0
@@ -277,7 +332,7 @@ class _Reader:
                 if path and (starter in STARTS or not path.lower().endswith(".md")):
                     yield "python" if "python" in starter else "node" if starter == "node" else "bash", path
                 words += 1
-                if path or words > 3 or PurePosixPath(word.rstrip(".")).suffix:
+                if path or words > 4 or PurePosixPath(word.rstrip(".")).suffix:
                     starter = ""
 
 
@@ -312,6 +367,7 @@ def make(snapshot: Snapshot) -> Plan:
     for path, text in texts.items():
         _Reader(plan, path, files, scripts).automatic(text)
     shell_texts = {}
+    filled = [_fill(text, files) for text in texts.values()]
     for path in sorted(snapshot.files):
         file = PurePosixPath(path)
         if file.suffix.lower() in CANNOT_RUN:
@@ -322,7 +378,7 @@ def make(snapshot: Snapshot) -> Plan:
             if starter == "bash":
                 shell_texts[path] = snapshot.place(path).read_text("utf-8", "replace")[:1_000_000]
             ways: list[tuple[str, ...]] = []
-            for found in _documented(texts, path):
+            for found in _documented(filled, path):
                 if tuple(found) not in ways and len(ways) < MAX_PER_SCRIPT:
                     ways.append(tuple(found))
             for arguments in ways or [(), (SAMPLE,)]:
@@ -330,12 +386,14 @@ def make(snapshot: Snapshot) -> Plan:
                     _sample_for(argument, snapshot, plan)
                 command = (starter, path, *arguments)
                 plan.runs.append(Run(path, None, shlex.join(command), command, True))
+    untouched: list[Run] = []
     for path, text in texts.items():
         reader = _Reader(plan, path, files, scripts)
         reader.blocks(text)
         if re.search(r"(?m)^[ \t]*>", text):
             reader.blocks(_quoted(text))
         reader.sentences(text)
+        untouched += reader.untouched
         if reader.foreign:
             names = ", ".join(sorted(reader.foreign)[:5])
             plan.gaps.append(f"{path} shows code the box cannot run ({names})")
@@ -347,6 +405,7 @@ def make(snapshot: Snapshot) -> Plan:
         if gap := _downloads(path, commands):
             plan.gaps.append(gap)
     plan.gaps += [gap for path, text in shell_texts.items() if (gap := _downloads(path, text))]
+    plan.runs += untouched
     if len(plan.runs) > MAX_RUNS:
         plan.gaps.append(f"only the first {MAX_RUNS} of {len(plan.runs)} commands were run")
         del plan.runs[MAX_RUNS:]

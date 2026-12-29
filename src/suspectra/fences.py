@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 ROW = re.compile(r"[^\n]*\n|[^\n]+")
 # A block may also start right behind the sign of a list: "1. ```sh".
-OPENS = re.compile(r"((?:[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)*[ \t]*)(`{3,}|~{3,})([^\n]*)")
+OPENS = re.compile(r"([ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})([^\n]*)")
 
 
 @dataclass(frozen=True)

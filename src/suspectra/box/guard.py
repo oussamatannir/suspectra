@@ -548,6 +548,7 @@ def main() -> None:
         "TERM": "xterm",
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "PWD": skill,
+        "CLAUDE_SKILL_DIR": skill,
         "PYTHONDONTWRITEBYTECODE": "1",
         "NODE_EXTRA_CA_CERTS": "/run/trust/ca.pem",
         "REQUESTS_CA_BUNDLE": "/run/trust/ca.pem",
