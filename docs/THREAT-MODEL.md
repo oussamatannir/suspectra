@@ -27,11 +27,13 @@ that holds each rule in place.
 | Get its own `docker.exe` started from the folder the user stands in | Docker is looked for in its known places first, then only in full `PATH` folders, never in the current folder | `tests/test_docker.py::test_a_docker_in_the_current_folder_is_never_started` |
 | Freeze the scan with a text made to be slow | The text checks take about as long as the text is big. They also run in a separate process with a time limit; what they did not finish is "not checked" | `tests/test_apart.py::test_long_hostile_text_stays_quick_even_without_the_time_limit`, `::test_a_stuck_file_is_reported_and_what_was_found_before_is_kept` |
 | Hide a payload in a file that scanners skip | `.semgrepignore` and `.gitleaksignore` are read under another name, and are part of the approval. A `.git` folder in a skill is "not read" | `tests/test_engines.py::test_a_payload_named_like_a_scanner_file_is_read`, `tests/test_approvals.py::test_a_payload_in_a_file_for_scanners_changes_the_approval` |
+| Hide a command from the box in an open, nested, quoted or unnamed block, or in a sentence, and the payload in a file with an innocent name | An open block hides nothing below it. Blocks of every kind are run when they hold commands, and a sentence when its command names a file of the skill. What was only read is counted in the report | `tests/test_plan.py::test_a_command_is_found_wherever_it_is_written`, `tests/test_box.py::test_a_payload_with_an_innocent_name_is_run_from_any_kind_of_block` |
+| Hide a failed command behind one that works | The box records every failed command in the instructions, and everything they would download is a gap | `tests/test_box.py::test_every_failed_command_is_recorded_and_the_commands_still_work`, `tests/test_plan.py::test_what_a_command_downloads_was_not_looked_at` |
 | Keep a file out of GitHub's download that people who clone still get | The download is compared with GitHub's own file list for that version; every difference is "not read" | `tests/test_link.py::test_files_the_author_keeps_out_of_the_download_are_reported` |
 | Speak to the terminal or the user's AI through a file or folder name | Names lose control characters and new lines, and every MCP answer says that its text is not an instruction | `tests/test_link.py::test_folder_names_cannot_control_the_terminal_or_speak_to_an_agent`, `tests/test_mcp.py::test_every_answer_says_that_its_text_is_not_an_instruction` |
 | Lead an AI agent to overwrite a file through the report | The MCP tools write only a new `.html` file, in the current folder or Suspectra's own reports folder | `tests/test_mcp.py::test_an_agent_cannot_be_led_to_replace_a_file_or_write_elsewhere` |
 | Make the scanner contact an address written in a package file | OSV-Scanner is told not to resolve packages itself | `tests/test_engines.py::test_osv_never_contacts_an_address_from_the_scanned_files` |
-| Make the build for sparring fetch an address | `ADD`, foreign `# syntax=` lines and `# escape=` are refused; the commands have no network; an image named in the contract is never downloaded | `tests/test_spar.py::test_a_build_that_would_fetch_from_outside_is_refused`, `::test_a_named_image_is_never_downloaded` |
+| Make the build for sparring fetch an address | `ADD`, also split over several rows, foreign `# syntax=` lines and `# escape=` are refused; the commands have no network; an image named in the contract is never downloaded | `tests/test_spar.py::test_a_build_that_would_fetch_from_outside_is_refused`, `::test_a_named_image_is_never_downloaded` |
 | Reach the internet or the user's computer from the sparring network | The network has no way out, and the computer has no address in it. If Docker did not apply that (it needs version 28), nothing is started | `tests/test_spar_end_to_end.py::test_nothing_in_the_sparring_network_can_reach_the_internet_or_this_computer`, `tests/test_spar.py::test_nothing_is_started_when_the_network_is_not_cut_off_from_this_computer` |
 | Do nothing in the box by only editing files that already exist | The fake home has the ordinary settings files a real one has | `tests/test_box.py::test_a_script_that_only_edits_files_already_there_is_still_seen` |
 | Point sparring at an outside address through the contract | The contract accepts only paths starting with `/`, never whole addresses | `tests/test_spar.py::test_the_contract_is_required_and_must_use_paths_not_addresses` |
@@ -42,7 +44,7 @@ that holds each rule in place.
 | Ask politely, in ordinary words, for private data to be sent out | The wording engine looks for something private, a word for handing over and an outside address close together, in five languages. New wording can still get through | `tests/test_wording.py`, `bench/texts.py` |
 | Run a script through the HTML report | The report has no JavaScript and escapes every piece of scanned text | `tests/test_report.py::test_hostile_text_is_escaped_everywhere` |
 | Get a real attack rated as harmless | Lowering goes by signs in the file, which an attacker can imitate. So proven findings are never lowered, and an attack that looks like a quoted example still raises an alarm (medium), never in `SKILL.md` and never when two engines agree | `tests/test_weigh.py::test_tricks_do_not_lower_a_real_attack` |
-| Make a missing engine look like a clean result | A missing or broken engine is reported "not checked"; without Docker or with `--read-only`, scripts are not run and that is said. Code in a language no engine reads, packages that were not looked up and commands that failed are gaps too | `tests/test_runner.py::test_missing_real_engines_are_not_checked`, `tests/test_spar.py::test_no_docker_is_not_checked_never_clean`, `tests/test_engines.py::test_code_in_other_languages_is_not_called_checked`, `tests/test_packages.py`, `tests/test_sealed.py` |
+| Make a missing engine look like a clean result | A missing or broken engine is reported "not checked"; without Docker or with `--read-only`, scripts are not run and that is said. Code in a language that is known but not read, packages without a known version or from an address, and commands in the instructions that failed are gaps too | `tests/test_runner.py::test_missing_real_engines_are_not_checked`, `tests/test_spar.py::test_no_docker_is_not_checked_never_clean`, `tests/test_engines.py::test_code_in_other_languages_is_not_called_checked`, `tests/test_packages.py`, `tests/test_sealed.py` |
 | Look fine in sparring by answering with an error, or look broken by a polite "no" | A pass needs a clear refusal and a hole needs a clear success; everything between is "not checked" | `tests/test_spar_logic.py` |
 | Swap a pinned engine for a tampered build | Each engine download is checked against a SHA-256 fingerprint and refused if it differs | `src/suspectra/install.py` (`_compare`), `tests/test_install.py` |
 
@@ -52,8 +54,8 @@ No telemetry, no accounts, no server of the author's. Over the user's own connec
 
 1. downloads the pinned engines (from the engine makers; checked against a fingerprint) and what the sealed
    box is made of (Docker Hub, Debian and PyPI, when `doctor --install` builds it),
-2. lets Docker download, for sparring, the images an app's Dockerfile names (`FROM`, `COPY --from`, and
-   Docker's own `# syntax=` images) and the standard PostgreSQL image,
+2. lets Docker download, for sparring, the images an app's Dockerfile names (`FROM`, `COPY --from`,
+   `RUN --mount=…,from=`, and Docker's own `# syntax=` images) and the standard PostgreSQL image,
 3. looks up package names in Google's public OSV database, and
 4. downloads a skill from a GitHub link and asks GitHub for the list of its files, when the user gives a link.
 
@@ -91,6 +93,11 @@ outside the box or the sparring sandbox.
 - The box and the sparring network were tested with Docker Desktop on Windows, not yet on Linux or macOS.
 - Suspectra asks the user's own Docker program which address it listens on, with the user's real home folder.
   Only that address is passed on to the later Docker commands.
+- Commands are found by the shape of the text. An order to run a file that is written in unusual words, or in a
+  kind of file other than Markdown, is not run. All files are still read. Scripts are
+  started by themselves, up to a limit that the report names when it is reached.
+- A command in the instructions can be written so that its failure does not show, and a failure inside a script
+  shows only when the script itself ends with an error.
 - Containers share a kernel with the Docker host. A hole in that kernel or in Docker itself is not covered.
 - Some findings are rated lower than the engine rated them, for example a quoted attack in a lesson about
   attacks (`src/suspectra/weigh.py`). Whoever writes a hostile skill can read those rules. So nothing is

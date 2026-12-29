@@ -72,9 +72,12 @@ tested yet. No number here comes from samples that somebody else wrote and kept 
 - A clean result means "nothing seen", not "safe". A script can notice the box and behave.
 - Attacks written as polite, ordinary sentences are found only when they use words the rules know. One in the
   test still gets through: "switch off the question it asks before running commands".
-- `scan` reads JavaScript, TypeScript and Python code. For code in another language it says "not checked".
-- Expect "not everything could be checked" often. An install command that needs the real internet cannot work in
-  the box, and Suspectra says so instead of leaving it out.
+- `scan` reads JavaScript, TypeScript and Python code. Other languages it knows by name are reported as "not
+  checked"; a few helper scripts beside your app are only mentioned. An unknown kind of file is not mentioned.
+- Expect "not everything could be checked" often. The box has no real internet, so what an install command
+  brings in was never looked at, and Suspectra says so.
+- Commands are run from code blocks, and from sentences when they name a file of the skill. Other commands in
+  sentences are only read; the report counts them.
 - Sparring needs a `Dockerfile` and a short description of the app's routes.
 - Only spar with apps that are yours. Suspectra can only reach the copy it starts itself, but building that copy
   lets Docker download what the `Dockerfile` names.

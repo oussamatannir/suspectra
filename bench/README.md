@@ -30,15 +30,15 @@ hides them is not honest.
 The samples above are small and written for this project. To see how often Suspectra raises an alarm on
 skills people really use, it also read 40 published skills. They were picked at random from the ones installed
 on the developer's computer, and they were not used to tune Suspectra. The same 40 were measured on 2026-12-28
-with the same alarms; since then a skill whose scripts were not run no longer counts as fully checked.
+with the same alarms; since then a skill whose scripts or commands were not run no longer counts as fully checked.
 
 | Measured on 2026-12-29, 40 real skills, reading only | Skills |
 | --- | --- |
 | Flagged medium or higher | 12 |
 | Flagged high or higher | 7 |
 | Flagged medium or higher if Suspectra did not rate everyday findings lower | 25 |
-| Not fully checked | 25 |
-| ... of those, only because their scripts were not run | 17 |
+| Not fully checked | 31 |
+| ... of those, only because their scripts and commands were not run | 23 |
 
 What this does and does not show:
 
