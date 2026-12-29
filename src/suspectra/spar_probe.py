@@ -234,12 +234,13 @@ def admin_only(base: str, contract: dict[str, Any], check: dict[str, Any], log: 
         log.add(who, check["request"], {}, status, note)
         worst = worst or reached
         answers.append((status, to, refused))
-        if token and not worst and refused and (answers[0] == answers[-1] or status != 403):
-            # The same no as for a guest, or "please sign in": was this user signed in at all?
+        can_show = any("create" in c or "order" in c for c in contract["checks"])
+        if token and not worst and refused and (can_show or answers[0] == answers[-1] or status != 403):
+            # Was this user signed in at all? If not, only a guest was refused.
             unclear = unclear or (
                 ""
                 if token_works(base, contract, token, log)
-                else "the signed-in user was refused like a guest, so signing in may not have worked; "
+                else "the signed-in user was refused like a guest, or signing in could not be shown to work; "
                 'check "auth_header" and "token_field", and add an "owned_resource" check, which shows it'
             )
     return result(

@@ -92,6 +92,8 @@ SLOW = {
     "lists": "- 1. ",
     "wide lists": "-  ",
     "commands": "`bash b.txt` ",
+    "automatic": "!`a`\n",
+    "patterns": "bash | ",
     "requests": "run b.txt ",
     "downloads": "curl | npx ",
     "starters": "sh ",

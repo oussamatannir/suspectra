@@ -141,6 +141,13 @@ def test_a_refusal_counts_only_when_the_user_was_signed_in(status):
     turns = iter([403, 401])  # a guest gets another refusal than somebody with a wrong token
     _, gaps = one(lambda _, path: (next(turns), {}) if "admin" in path else (401, {}), type="admin_only")
     assert "refused like a guest" in gaps[0]
+    turns, checks = (
+        iter([401, 403]),
+        [c for c in CONTRACT["checks"] if c["type"] in ("admin_only", "must_pay")],
+    )
+    with app(lambda _, path: (next(turns), {}) if "admin" in path else (401, {})) as base:
+        gaps = spar_probe.probe(base, {**CONTRACT, "checks": checks})["gaps"]
+    assert "refused like a guest" in gaps[0]
 
 
 def search(find: Callable[[str], int | None]) -> Callable[[str, str], tuple[int, Any]]:

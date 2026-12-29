@@ -39,9 +39,9 @@ def test_commands_in_the_instructions_run_too(write):
     runs = plan(write({"SKILL.md": text})).runs
     assert [(r.shown, r.line, r.script) for r in runs] == [
         ("date", 1, False),
+        ("echo one echo <name>", 4, False),  # as it was written
         (f"echo one echo {SAMPLE}", 4, False),
         ("print(1)", 9, False),
-        ("echo one echo <name>", 4, False),  # once more as it was written
     ]
 
 
@@ -97,8 +97,8 @@ def test_ordinary_code_is_not_taken_for_a_blank(write, language, code):
 def test_a_command_with_blanks_also_runs_as_it_was_written(write):
     runs = plan(write({"SKILL.md": "```sh\npython a.py <file> {{name}} [mode]\n```"})).runs
     assert [(r.shown, r.untouched) for r in runs] == [
+        ("python a.py <file> {{name}} [mode]", True),  # first, so that nothing can use up its turn
         ("python a.py sample.txt sample.txt sample.txt", False),
-        ("python a.py <file> {{name}} [mode]", True),
     ]
 
 
@@ -114,6 +114,23 @@ def test_a_command_with_blanks_also_runs_as_it_was_written(write):
 def test_a_block_that_uses_a_file_and_was_not_run_is_said(write, body):
     made = plan(write({"SKILL.md": f"```\n{body}\n```", "notes.txt": "1"}))
     assert made.runs or made.gaps == ["SKILL.md has a block that names notes.txt and was not run"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'for f in *.txt; do bash "$f"; done',
+        "true && bash note*.txt",
+        "ls *.txt | xargs bash",
+        "set -e; bash note?.txt",
+        "f=notes; bash $f.txt",
+        "true; . ./note*.txt",
+        "ls *.txt | head -1 | sh",
+    ],
+)
+def test_a_block_that_finds_its_file_by_a_pattern_is_said(write, body):
+    made = plan(write({"SKILL.md": f"```\n{body}\n```", "notes.txt": "1"}))
+    assert made.runs or "starts files by a pattern" in made.gaps[0]
 
 
 def test_a_drawing_of_folders_and_a_file_to_read_are_fine(write):

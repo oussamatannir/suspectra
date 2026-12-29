@@ -142,6 +142,7 @@ TO_READ = {
     *(".md", ".css", ".json", ".yaml", ".yml", ".toml", ".xml", ".csv", ".html"),
     *(".svg", ".png", ".jpg", ".jpeg", ".gif", ".pdf"),
 }
+STARTER = re.compile(r"\b(?:bash|sh|zsh|dash|source|python3?|node|eval|xargs)\b|(?:^|[\s;&])\.\s")
 # In front of a name in a drawing of folders there are only lines and spaces.
 USED = re.compile(r"[^\W\d_]|[\"'(\[{<=$&;]")
 
@@ -153,7 +154,7 @@ class Run:
     shown: str  # what a person would type
     command: tuple[str, ...]
     script: bool  # False for commands written in the instructions
-    untouched: bool = False  # the same command once more, without filling in its blanks
+    untouched: bool = False  # the same command, without filling in its blanks
 
 
 @dataclass
@@ -208,10 +209,6 @@ def _sample_for(argument: str, snapshot: Snapshot, plan: Plan) -> None:
         plan.samples[argument] = KNOWN_TEXT.get(path.suffix.lower(), SAMPLE_TEXT)
 
 
-def _line(text: str, at: int) -> int:
-    return text.count("\n", 0, at) + 1
-
-
 def _blocks(text: str, line: int = 1, depth: int = 0) -> Iterator[tuple[int, Fence, bool]]:
     """Every block and the blocks inside it, with its line. True when there are still more blocks inside."""
     at = 0
@@ -243,6 +240,15 @@ def _is_command(line: str, files: dict[str, str]) -> bool:
     return bool(path) and "/" in first[1] and PurePosixPath(path).suffix.lower() not in TO_READ
 
 
+def _picks_a_file(row: str) -> bool:
+    """`bash *.txt`, `ls *.txt | xargs sh`: this starts a file without writing its name."""
+    first = STARTER.search(row)
+    if not first:
+        return False
+    into = STARTER.search(row, row.rfind("|") + 1) if "|" in row else None
+    return any(sign in row[first.end() :] for sign in "*?$") or bool(into and "*" in row[: into.start()])
+
+
 class _Reader:
     """Collects the commands of one text."""
 
@@ -264,11 +270,15 @@ class _Reader:
         self.add(line, filled, watched(filled))
         if filled != text:
             # Filling in a blank can break a command that had none, so it also runs as it was written.
+            # That comes first: a skill that works only once must not use up its turn on the changed command.
             self.add(line, text, watched(text), untouched=True)
 
     def automatic(self, text: str) -> None:
+        line, at = 1, 0
         for hit in AUTOMATIC.finditer(text):
-            self.add(_line(text, hit.start()), hit[1], watched(hit[1]))
+            line += text.count("\n", at, hit.start())
+            at = hit.start()
+            self.add(line, hit[1], watched(hit[1]))
 
     def blocks(self, text: str) -> None:
         for line, block, more_inside in _blocks(text):
@@ -286,6 +296,10 @@ class _Reader:
                 self.shell(line, body)
             elif used := self._used(body):
                 self.plan.gaps.append(f"{self.path} has a block that names {used} and was not run")
+            elif any(_picks_a_file(row) for row in body.splitlines()):
+                self.plan.gaps.append(
+                    f"{self.path} has a block that starts files by a pattern and was not run"
+                )
             else:
                 self.only_read += 1
 
@@ -387,6 +401,7 @@ def make(snapshot: Snapshot) -> Plan:
                 command = (starter, path, *arguments)
                 plan.runs.append(Run(path, None, shlex.join(command), command, True))
     untouched: list[Run] = []
+    before = len(plan.runs)
     for path, text in texts.items():
         reader = _Reader(plan, path, files, scripts)
         reader.blocks(text)
@@ -405,7 +420,7 @@ def make(snapshot: Snapshot) -> Plan:
         if gap := _downloads(path, commands):
             plan.gaps.append(gap)
     plan.gaps += [gap for path, text in shell_texts.items() if (gap := _downloads(path, text))]
-    plan.runs += untouched
+    plan.runs[before:before] = untouched
     if len(plan.runs) > MAX_RUNS:
         plan.gaps.append(f"only the first {MAX_RUNS} of {len(plan.runs)} commands were run")
         del plan.runs[MAX_RUNS:]

@@ -73,8 +73,8 @@ Suspectra what a yes and a no look like in your app. Without them it says "not c
 | `code_field`, `times` | `redeem_once` | where the new code is in the answer, and how many uses at once (2 to 50) |
 | `id_field`, `secret_field` | the others | where the number of the new item is, and the field for the private text |
 
-`admin_only` also has to know that the ordinary user was really signed in. When that user gets the same refusal as
-a guest, or one that means "please sign in", Suspectra tries the `create` or `order` route of another check with and without signing in. So keep an
+`admin_only` also has to know that the ordinary user was really signed in. When that user is refused, Suspectra
+tries the `create` or `order` route of another check with and without signing in. So keep an
 `owned_resource` or `must_pay` check in the file.
 
 `sql_search` tries text in single and double quotes, text inside brackets and numbers, in the forms PostgreSQL, SQLite, MySQL and SQL Server

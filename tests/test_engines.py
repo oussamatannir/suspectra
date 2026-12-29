@@ -128,6 +128,7 @@ def test_code_in_other_languages_is_not_called_checked(write):
     [
         ("a.phtml", "<?php"),
         ("index.html", "<script>\neval(location.hash.slice(1))</script>"),
+        ("index.html", '<script nonce="<%= nonce %>">\nel.innerHTML = location.hash</script>'),
         ("index.htm", '<img src=x onerror="run()">'),
         ("tool", "#!/usr/bin/env python3\nx = 1"),
         ("a.ipynb", "{}"),
